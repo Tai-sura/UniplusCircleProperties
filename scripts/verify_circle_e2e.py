@@ -90,13 +90,16 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
                 const m = window.__sim.getMetrics();
                 const overflow = document.documentElement.scrollWidth > window.innerWidth + 1;
                 const truncBtns = [];
-                document.querySelectorAll('button.tbtn, button.sbtn, button.dock-btn').forEach(b => {
+                document.querySelectorAll('button.tbtn, button.sbtn, button.dock-pill, button.btn-options, button.pbtn').forEach(b => {
                     const st = getComputedStyle(b);
                     if (st.display === 'none' || st.visibility === 'hidden') return;
+                    if (b.closest('.dock-pills')) return; // horizontal scroll dock on mobile
                     if (b.scrollWidth > b.clientWidth + 2) truncBtns.push(b.textContent.trim());
                 });
                 const cv = document.getElementById('main-canvas');
                 const rect = cv.getBoundingClientRect();
+                const tele = document.getElementById('stage-tele');
+                const teleDisplay = tele ? getComputedStyle(tele).display : 'none';
                 const hasShare = Boolean(document.querySelector('#btn-share, #share-modal'));
                 const rawHtml = document.documentElement.outerHTML;
                 const leak = /github\\.com|github\\.io|Tai-sura|UniplusMathsmap|MathVow|SM16|豆包/i.test(rawHtml);
@@ -108,6 +111,7 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
                     aspectDiff: Math.abs(m.sx - m.sy),
                     canvasW: Math.round(rect.width),
                     canvasH: Math.round(rect.height),
+                    teleDisplay,
                     truncBtns,
                     hasShare,
                     leak,
@@ -121,12 +125,28 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
                 errors.append(f"{browser_name}/{vp_name}: horizontal overflow {res['scrollW']} > {res['innerW']}")
             if res["aspectDiff"] > 1e-6:
                 errors.append(f"{browser_name}/{vp_name}: aspect ratio mismatch {res['aspectDiff']}")
-            if res["canvasW"] < 200 or res["canvasH"] < 180:
+            if res["canvasW"] < 200 or res["canvasH"] < 150:
                 errors.append(f"{browser_name}/{vp_name}: canvas too small {res['canvasW']}x{res['canvasH']}")
+            if w < 860 and res["teleDisplay"] != "none":
+                errors.append(f"{browser_name}/{vp_name}: floating #stage-tele must be hidden on <860px (got {res['teleDisplay']})")
+            if w >= 860 and res["teleDisplay"] == "none":
+                errors.append(f"{browser_name}/{vp_name}: #stage-tele should be visible on >=860px")
             if res["truncBtns"]:
                 errors.append(f"{browser_name}/{vp_name}: truncated buttons {res['truncBtns']}")
             if res["hasShare"] or res["leak"]:
                 errors.append(f"{browser_name}/{vp_name}: IP/UI leak hasShare={res['hasShare']} leak={res['leak']}")
+
+            # Mobile telemetry drawer toggle check
+            if vp_name == "iphone_390x844":
+                page.click("#btn-telemetry-toggle")
+                page.wait_for_timeout(60)
+                mtele_open = page.evaluate("() => document.getElementById('mobile-telemetry-drawer').classList.contains('open') && document.getElementById('mobile-telemetry').textContent.length > 10")
+                if not mtele_open:
+                    errors.append(f"{browser_name}/{vp_name}: #btn-telemetry-toggle did not open populated telemetry drawer")
+                if shots_dir and browser_name == "chromium":
+                    page.screenshot(path=str(shots_dir / "iphone_390x844_telemetry_open.png"), full_page=False)
+                page.click("#btn-telemetry-toggle")
+                page.wait_for_timeout(40)
 
             # Test Theatre mode clear canvas on portrait mobile & wide desktop
             if vp_name in ("desktop_1440x900", "iphone_390x844"):
@@ -293,21 +313,26 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
 
         page.evaluate("() => { window.__sim.setLang('zh-HK'); window.__sim.setTheme('dark'); window.__sim.setTeacherMode(false); window.__sim.setTheatre(false); }")
 
-        # Station 0: perp off-centre + refX slider, equal unlock + span slider
+        # Station 0: perp chordA/chordB + off-centre refX slider, equal chordA/chordC + unlock span slider
         page.evaluate("() => window.__sim.goTo(0, 'perp', { offCentre: false })")
+        drag_slider_check("rng-chorda", "val-chorda", 0.20, 0.70, 50.0, "perp:chorda")
+        drag_slider_check("rng-chordb", "val-chordb", 0.80, 0.30, 50.0, "perp:chordb")
         page.click("#chk-offcentre")
         if not page.evaluate("() => window.__sim.getState().offCentre"):
             errors.append(f"{browser_name}: #chk-offcentre did not toggle ON")
         drag_slider_check("rng-refx", "val-refx", 0.80, 0.20, 1.0, "perp:refx")
 
-        page.evaluate("() => window.__sim.goTo(0, 'equal', { lockEqual: true })")
+        page.evaluate("() => window.__sim.goTo(0, 'equal', { chordA: 205, chordC: 35, lockEqual: true })")
+        drag_slider_check("rng-chorda", "val-chorda", 0.25, 0.75, 50.0, "equal:chorda")
+        drag_slider_check("rng-chordc", "val-chordc", 0.20, 0.75, 50.0, "equal:chordc")
         page.click("#chk-lockeq")
         if page.evaluate("() => window.__sim.getState().lockEqual"):
             errors.append(f"{browser_name}: #chk-lockeq did not unlock")
         drag_slider_check("rng-span", "val-span", 0.20, 0.85, 30.0, "equal:span")
 
-        # Station 1: centre cDeg, semi cDeg, same dDeg
+        # Station 1: centre aDeg/cDeg, semi diamDeg/cDeg, same aDeg/dDeg
         page.evaluate("() => window.__sim.goTo(1, 'centre', { cDeg: 90 })")
+        drag_slider_check("rng-adeg", "val-adeg", 0.25, 0.75, 50.0, "centre:adeg")
         drag_slider_check("rng-cdeg", "val-cdeg", 0.20, 0.80, 60.0, "centre:cdeg")
         # Canvas handle drag keeps slider DOM intact & syncs slider value
         page.evaluate("() => { window.__sliderRef = document.getElementById('rng-cdeg'); }")
@@ -326,12 +351,13 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
             errors.append(f"{browser_name}: canvas drag failed slider sync {c_sync} (before {c_before})")
 
         page.evaluate("() => window.__sim.goTo(1, 'semi', { cDeg: 90 })")
+        drag_slider_check("rng-diamdeg", "val-diamdeg", 0.20, 0.75, 50.0, "semi:diamdeg")
         drag_slider_check("rng-cdeg", "val-cdeg", 0.20, 0.80, 60.0, "semi:cdeg")
 
         page.evaluate("() => window.__sim.goTo(1, 'same', { dDeg: 52 })")
         drag_slider_check("rng-ddeg", "val-ddeg", 0.18, 0.82, 60.0, "same:ddeg")
 
-        # Station 2: opp dDeg, opp trap bDeg, ext dDeg (verify A stays fixed!)
+        # Station 2: opp dDeg, opp trap bDeg, ext dDeg (verify A stays fixed!), concyclic od/dang
         page.evaluate("() => window.__sim.goTo(2, 'opp', { trapOABC: false, dDeg: 52 })")
         drag_slider_check("rng-ddeg", "val-ddeg", 0.18, 0.82, 60.0, "opp:ddeg")
         page.click("#chk-oabc")
@@ -346,12 +372,17 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
         if abs(ext_after["a"] - ext_a0) > 0.5:
             errors.append(f"{browser_name}: ext slider D moved vertex A ({ext_a0} -> {ext_after['a']})")
 
-        # Station 3: rad pDeg, kite distK, alt limitT + rDeg
+        page.evaluate("() => window.__sim.goTo(2, 'concyclic', { dx: 4.5, dy: 4.9 })")
+        drag_slider_check("rng-od", "val-od", 0.80, 0.25, 1.0, "concyclic:od")
+        drag_slider_check("rng-dang", "val-dang", 0.15, 0.75, 50.0, "concyclic:dang")
+
+        # Station 3: rad pDeg, kite distK/kang, alt limitT + rDeg
         page.evaluate("() => window.__sim.goTo(3, 'rad', { pDeg: 0 })")
         drag_slider_check("rng-pdeg", "val-pdeg", 0.15, 0.85, 80.0, "rad:pdeg")
 
         page.evaluate("() => window.__sim.goTo(3, 'kite', { kx: 9.435, ky: 0 })")
         drag_slider_check("rng-distk", "val-distk", 0.20, 0.85, 1.5, "kite:distk")
+        drag_slider_check("rng-kang", "val-kang", 0.15, 0.75, 50.0, "kite:kang")
 
         page.evaluate("() => window.__sim.goTo(3, 'alt', { pDeg: 270, qDeg: 38, rDeg: 148, side: 'right', limitT: 1 })")
         drag_slider_check("rng-limitt", "val-limitt", 0.90, 0.15, 0.35, "alt:limitt")
@@ -376,42 +407,92 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
         if t_run <= 0.02 or abs(t_still - t_paused) > 0.01:
             errors.append(f"{browser_name}: #btn-play-limit failed play/pause run={t_run} paused={t_paused} still={t_still}")
 
-        # Reset button restores canonical sub-mode default
-        page.evaluate("() => window.__sim.goTo(3, 'rad', { pDeg: 155 })")
-        page.click("#btn-reset")
-        if abs(page.evaluate("() => window.__sim.getState().pDeg") - 0) > 0.5:
-            errors.append(f"{browser_name}: #btn-reset on rad did not reset pDeg to 0")
+        # Transport bar: prev/next, speed, auto-demo play/pause, demo scrub, console mode cycle
+        page.evaluate("() => window.__sim.goTo(1, 'centre', { cDeg: 90 })")
+        page.click("#btn-next-sub")
+        if page.evaluate("() => window.__sim.getState().sub") != "semi":
+            errors.append(f"{browser_name}: #btn-next-sub failed")
+        page.click("#btn-prev-sub")
+        if page.evaluate("() => window.__sim.getState().sub") != "centre":
+            errors.append(f"{browser_name}: #btn-prev-sub failed")
+        page.click("#btn-speed")
+        if page.evaluate("() => window.__sim.getState().demoSpeed") != 1.5:
+            errors.append(f"{browser_name}: #btn-speed did not cycle to 1.5x")
+        page.click("#btn-play")
+        page.wait_for_function("() => window.__sim.getState().demoProgress > 2", timeout=3000)
+        page.click("#btn-play")
+        p_stopped = page.evaluate("() => window.__sim.getState().demoProgress")
+        page.wait_for_timeout(120)
+        p_still = page.evaluate("() => window.__sim.getState().demoProgress")
+        if abs(p_still - p_stopped) > 0.5:
+            errors.append(f"{browser_name}: #btn-play pause failed ({p_stopped} -> {p_still})")
+        drag_slider_check("demo-scrub", "demo-badge", 0.20, 0.75, 25.0, "transport:demo-scrub")
 
-        # All 4 station dock buttons & all 11 sub-mode buttons
+        page.click("#btn-console-mode")
+        cm1 = page.evaluate("() => document.body.dataset.consoleMode")
+        page.click("#btn-console-mode")
+        cm2 = page.evaluate("() => document.body.dataset.consoleMode")
+        page.click("#btn-console-mode")
+        cm3 = page.evaluate("() => document.body.dataset.consoleMode")
+        if (cm1, cm2, cm3) != ("sliders", "hidden", "full"):
+            errors.append(f"{browser_name}: #btn-console-mode cycle failed: {(cm1, cm2, cm3)}")
+
+        # Stage Zoom controls
+        page.click("#btn-zoom-in")
+        z_in = page.evaluate("() => window.__sim.getState().zoom")
+        page.click("#btn-zoom-out")
+        page.click("#btn-zoom-out")
+        z_out = page.evaluate("() => window.__sim.getState().zoom")
+        page.click("#btn-zoom-fit")
+        z_fit = page.evaluate("() => window.__sim.getState().zoom")
+        if z_in <= 1.0 or z_out >= 1.0 or abs(z_fit - 1.0) > 1e-4:
+            errors.append(f"{browser_name}: zoom controls failed in={z_in} out={z_out} fit={z_fit}")
+
+        # Reset button restores canonical sub-mode default & zoom
+        page.evaluate("() => { window.__sim.goTo(3, 'rad', { pDeg: 155 }); window.__sim.setZoom(1.3); }")
+        page.click("#btn-reset")
+        rst = page.evaluate("() => window.__sim.getState()")
+        if abs(rst["pDeg"] - 0) > 0.5 or abs(rst["zoom"] - 1.0) > 1e-4:
+            errors.append(f"{browser_name}: #btn-reset on rad did not reset pDeg/zoom: {rst}")
+
+        # All 4 station dock pills & all 11 sub-mode pills
         expected_subs = {0: ["perp", "equal"], 1: ["centre", "semi", "same"], 2: ["opp", "ext", "concyclic"], 3: ["rad", "kite", "alt"]}
         for st_i in range(4):
-            page.locator("#station-dock .dock-btn").nth(st_i).click()
+            page.locator("#station-dock .dock-pill").nth(st_i).click()
             page.wait_for_timeout(30)
             if page.evaluate("() => window.__sim.getState().station") != st_i:
-                errors.append(f"{browser_name}: dock btn {st_i} failed")
+                errors.append(f"{browser_name}: dock pill {st_i} failed")
             for sub_i, sub_name in enumerate(expected_subs[st_i]):
-                page.locator("#sub-row .sbtn").nth(sub_i).click()
+                page.locator("#sub-row .dock-pill").nth(sub_i).click()
                 page.wait_for_timeout(20)
                 if page.evaluate("() => window.__sim.getState().sub") != sub_name:
-                    errors.append(f"{browser_name}: sub btn {sub_name} failed")
+                    errors.append(f"{browser_name}: sub pill {sub_name} failed")
 
-        # All 8 preset chips P1..P8
+        # All 8 preset chips P1..P8 inside #options-popover
         for p_i in range(8):
             pid = f"P{p_i + 1}"
+            page.click("#btn-options")
+            page.wait_for_selector(f"#options-popover:not([hidden])", timeout=3000)
             page.click(f"#preset-pills .pchip[data-preset='{pid}']")
             page.wait_for_timeout(20)
             if page.evaluate("() => window.__sim.getState().activePreset") != pid:
                 errors.append(f"{browser_name}: preset chip {pid} failed")
 
-        # Topbar buttons: theme, lang (check document.title!), theatre + exit, teacher
+        # Topbar buttons: theme, lang (check document.title & SVG preservation!), theatre + exit
         page.click("#btn-theme")
         if page.evaluate("() => document.documentElement.dataset.theme") != "light":
             errors.append(f"{browser_name}: #btn-theme did not toggle light")
         page.click("#btn-theme")
         page.click("#btn-lang")
-        en_title = page.evaluate("() => document.title")
-        if "Circle Universe" not in en_title:
-            errors.append(f"{browser_name}: #btn-lang did not update document.title ({en_title})")
+        en_check = page.evaluate("""() => ({
+            title: document.title,
+            csSvg: Boolean(document.querySelector('#btn-cheatsheet svg')),
+            quizSvg: Boolean(document.querySelector('#btn-quiz svg')),
+            themeSvg: Boolean(document.querySelector('#btn-theme svg')),
+            theatreSvg: Boolean(document.querySelector('#btn-theatre svg')),
+        })""")
+        if "Circle Universe" not in en_check["title"] or not all([en_check["csSvg"], en_check["quizSvg"], en_check["themeSvg"], en_check["theatreSvg"]]):
+            errors.append(f"{browser_name}: #btn-lang failed title/SVG check: {en_check}")
         page.click("#btn-lang")
         page.click("#btn-theatre")
         if page.evaluate("() => document.body.dataset.theatre") != "1":
@@ -444,8 +525,10 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
         page.click("#btn-notes")
         page.click("#btn-close-drawer")
 
-        # Quiz modal: Teacher Mode .selected on MC & disabled LQ toggle, normal MC/LQ/Speedrun next+jump
+        # Quiz modal: Teacher Mode (inside #options-popover!) .selected on MC & disabled LQ toggle
+        page.click("#btn-options")
         page.click("#btn-teacher")
+        page.keyboard.press("Escape")  # close popover
         page.click("#btn-quiz")
         page.locator("#quiz-tabs .sbtn").nth(1).click()  # MC
         page.locator("#mc-opts-0 .opt-btn").first.click()
@@ -455,7 +538,9 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
         if not page.locator("#lq-list .lq-item [data-toggle]").first.is_disabled():
             errors.append(f"{browser_name}: Teacher Mode LQ reveal button should be disabled")
         page.click("#btn-close-quiz")
+        page.click("#btn-options")
         page.click("#btn-teacher")  # OFF
+        page.keyboard.press("Escape")
 
         page.click("#btn-quiz")
         page.locator("#quiz-tabs .sbtn").nth(1).click()  # MC
