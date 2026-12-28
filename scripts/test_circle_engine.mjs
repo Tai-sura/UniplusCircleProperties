@@ -322,6 +322,33 @@ t('CIR-042', 'solveSameSegment arcRatioToCircle matches arcABDeg/360', () => {
   approx(res.angleC, 60, 1e-6);
   approx(res.angleD, 60, 1e-6);
 });
+t('CIR-043', 'solveCyclicExt anchors CCW order at A preserving vertexKeys A,B,C,D', () => {
+  const res = eng.solveCyclicExt({ aDeg: 132, bDeg: 220, cDeg: 324, dDeg: 42 });
+  assert.deepEqual(res.vertexKeys, ['A', 'B', 'C', 'D']);
+  approx(res.aDeg, 132, 1e-6);
+  approx(res.dDeg, 42, 1e-6);
+  approx(res.errDeg, 0, 1e-6);
+});
+t('CIR-044', 'solveCyclicExt moving dDeg moves vertex D without relabeling A', () => {
+  const base = eng.solveCyclicExt({ aDeg: 132, bDeg: 220, cDeg: 324, dDeg: 42 });
+  const moved = eng.solveCyclicExt({ aDeg: 132, bDeg: 220, cDeg: 324, dDeg: 78 });
+  approx(moved.aDeg, base.aDeg, 1e-6);
+  approx(moved.dDeg, 78, 1e-6);
+  assert.deepEqual(moved.vertexKeys, ['A', 'B', 'C', 'D']);
+  approx(moved.errDeg, 0, 1e-6);
+});
+t('CIR-045', 'solveCyclicExt and solveCyclicQuad enforce wrap-around gap near 0/360', () => {
+  const ext = eng.solveCyclicExt({ aDeg: 350, bDeg: 355, cDeg: 358, dDeg: 345 });
+  approx(ext.errDeg, 0, 1e-6);
+  const gapEA = Math.min(
+    eng.ccwSweepDeg(ext.dDeg, ext.aDeg),
+    eng.ccwSweepDeg(ext.aDeg, ext.dDeg)
+  );
+  assert.ok(gapEA >= 15.9, `expected ext wrap gap >= 16, got ${gapEA}`);
+  const quad = eng.solveCyclicQuad({ aDeg: 355, bDeg: 359, cDeg: 2, dDeg: 350, trapOABC: false });
+  approx(quad.oppPair1.sum, 180, 1e-6);
+  approx(quad.oppPair2.sum, 180, 1e-6);
+});
 
 let passed = 0;
 let failed = 0;

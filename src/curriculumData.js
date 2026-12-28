@@ -489,7 +489,7 @@ export const QUIZ_MC = [
     sub: 'same',
     patch: { aDeg: 218, bDeg: 322, cDeg: 128, dDeg: 270 },
     prompt: {
-      zh: '今次 C 同 D 喺弦 AB **相反兩側** 嘅圓周上，若 ∠ACB = 52°，求 ∠ADB。',
+      zh: '今次 C 同 D 喺弦 AB 「相反兩側」 嘅圓周上，若 ∠ACB = 52°，求 ∠ADB。',
       en: 'Now C and D lie on OPPOSITE sides of chord AB. If ∠ACB = 52°, find ∠ADB.',
     },
     options: ['52°', '104°', '128°', '138°'],

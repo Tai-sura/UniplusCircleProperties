@@ -500,12 +500,18 @@ export function solveCyclicQuad({
     { name: 'D', deg: normDeg(dDeg) },
   ];
   const ordered = orderPointsCCW(raw);
-  // Enforce >= 12 deg separation between adjacent vertices
+  // Enforce >= 12 deg separation between adjacent vertices including wrap-around
   for (let i = 1; i < 4; i++) {
     if (ordered[i].deg - ordered[i - 1].deg < 12) {
-      ordered[i].deg = normDeg(ordered[i - 1].deg + 12);
+      ordered[i].deg = ordered[i - 1].deg + 12;
     }
   }
+  if (360 - (ordered[3].deg - ordered[0].deg) < 12) {
+    ordered[3].deg = ordered[0].deg + 348;
+    ordered[2].deg = Math.min(ordered[2].deg, ordered[3].deg - 12);
+    ordered[1].deg = Math.min(ordered[1].deg, ordered[2].deg - 12);
+  }
+  for (let i = 0; i < 4; i++) ordered[i].deg = normDeg(ordered[i].deg);
   const byName = Object.fromEntries(ordered.map((it) => [it.name, it.deg]));
   const pts = ordered.map((it) => ({ ...it, ...ptOnCircle(0, 0, r, it.deg) }));
 
@@ -560,16 +566,26 @@ export function solveCyclicExt({
   dDeg = 42,
   r = 5,
 } = {}) {
-  const ordered = orderPointsCCW([
-    { name: 'A', deg: normDeg(aDeg) },
-    { name: 'B', deg: normDeg(bDeg) },
-    { name: 'C', deg: normDeg(cDeg) },
-    { name: 'D', deg: normDeg(dDeg) },
-  ]);
+  const A_deg = normDeg(aDeg);
+  const ordered = [
+    { name: 'A', sweep: 0 },
+    { name: 'B', sweep: ccwSweepDeg(A_deg, bDeg) },
+    { name: 'C', sweep: ccwSweepDeg(A_deg, cDeg) },
+    { name: 'D', sweep: ccwSweepDeg(A_deg, dDeg) },
+  ].sort((p, q) => p.sweep - q.sweep);
+
+  // Enforce >= 16 deg separation on all 4 cyclic gaps including wrap-around
+  const s = ordered.map((it) => it.sweep);
   for (let i = 1; i < 4; i++) {
-    if (ordered[i].deg - ordered[i - 1].deg < 16) {
-      ordered[i].deg = normDeg(ordered[i - 1].deg + 16);
-    }
+    if (s[i] - s[i - 1] < 16) s[i] = s[i - 1] + 16;
+  }
+  if (s[3] > 344) {
+    s[3] = 344;
+    s[2] = Math.min(s[2], 328);
+    s[1] = Math.min(s[1], 312);
+  }
+  for (let i = 0; i < 4; i++) {
+    ordered[i].deg = normDeg(A_deg + s[i]);
   }
   const O = { x: 0, y: 0 };
   const A = ptOnCircle(0, 0, r, ordered[0].deg);
@@ -591,6 +607,7 @@ export function solveCyclicExt({
   return {
     kind: 'ext',
     r,
+    vertexKeys: ordered.map((o) => o.name),
     aDeg: ordered[0].deg,
     bDeg: ordered[1].deg,
     cDeg: ordered[2].deg,

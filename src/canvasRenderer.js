@@ -472,7 +472,7 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
         ctx,
         F.x,
         F.y + 26,
-        `AF=${formatNum(computed.distAF)} ≠ FB=${formatNum(computed.distFB)}`,
+        `AF=${formatNum(computed.distAF)} ${computed.isBisected ? '=' : '≠'} FB=${formatNum(computed.distFB)}`,
         pal.warnInk,
         pal.warnBg,
         pal.warnBd,
@@ -782,14 +782,15 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
     drawPill(ctx, pA.x, pA.y, formatAngle(computed.intOppAngleBAD), pal.ink, pal.pillBg, col, 13.5);
     drawPill(ctx, pC.x, pC.y, formatAngle(computed.extAngleDCE), pal.ink, pal.pillBg, col, 13.5);
 
-    drawDragHandle(ctx, A, col, pal, activeHandle === 'A', pulse);
-    drawDragHandle(ctx, B, col, pal, activeHandle === 'B', pulse);
-    drawDragHandle(ctx, C, col, pal, activeHandle === 'C', pulse);
-    drawDragHandle(ctx, D, col, pal, activeHandle === 'D', pulse);
-    pushHandle('A', A, 'circle');
-    pushHandle('B', B, 'circle');
-    pushHandle('C', C, 'circle');
-    pushHandle('D', D, 'circle');
+    const vk = computed.vertexKeys || ['A', 'B', 'C', 'D'];
+    drawDragHandle(ctx, A, col, pal, activeHandle === vk[0], pulse);
+    drawDragHandle(ctx, B, col, pal, activeHandle === vk[1], pulse);
+    drawDragHandle(ctx, C, col, pal, activeHandle === vk[2], pulse);
+    drawDragHandle(ctx, D, col, pal, activeHandle === vk[3], pulse);
+    pushHandle(vk[0], A, 'circle');
+    pushHandle(vk[1], B, 'circle');
+    pushHandle(vk[2], C, 'circle');
+    pushHandle(vk[3], D, 'circle');
 
     drawDot(ctx, E, 4, col);
     drawVertexLabel(ctx, A, cx, cy, 'A', 21, pal.ink, pal);
