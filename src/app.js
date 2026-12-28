@@ -111,6 +111,22 @@ const stateStack = new SessionStateStack();
 const saved = loadProgress(['s0', 's1', 's2', 's3'], QUIZ_MC.length);
 const query = parseWhitelistedQuery(typeof window !== 'undefined' ? window.location.search : '');
 
+const ALL_SUBS = Object.freeze([
+  [0, 'perp'],
+  [0, 'equal'],
+  [1, 'centre'],
+  [1, 'semi'],
+  [1, 'same'],
+  [2, 'opp'],
+  [2, 'ext'],
+  [2, 'concyclic'],
+  [3, 'rad'],
+  [3, 'kite'],
+  [3, 'alt'],
+]);
+const DEMO_SPEEDS = [0.5, 1, 1.5, 2];
+const CONSOLE_MODES = ['full', 'sliders', 'hidden'];
+
 const state = {
   station: query.station !== null ? query.station : 1,
   sub: query.sub !== null ? query.sub : 'centre',
@@ -118,6 +134,13 @@ const state = {
   lang: query.lang || saved?.lang || 'zh-HK',
   theatre: Boolean(query.theatre),
   teacherMode: false,
+  zoom: 1,
+  consoleMode: 'full',
+  demoPlaying: false,
+  demoSpeed: 1,
+  demoProgress: 0,
+  mobileTeleOpen: false,
+  optionsOpen: false,
   activePreset: query.preset || null,
   mastery: saved?.mastery || { s1: 'visited' },
   quizAnswers: saved?.quizAnswers || Array(QUIZ_MC.length).fill(null),
@@ -144,6 +167,8 @@ let lastCtrlStructKey = '';
 let presetLang = '';
 let limitRaf = null;
 let limitPlaying = false;
+let demoRaf = null;
+let demoLastTs = 0;
 let quizTab = 'speedrun';
 let drawerTab = 'notes';
 let srTimerId = null;
@@ -160,6 +185,21 @@ let srState = {
 
 const canvas = document.getElementById('main-canvas');
 const ctx = canvas.getContext('2d');
+
+const ICON_SUN = '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/>';
+const ICON_MOON = '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>';
+const ICON_PLAY = '<polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"/>';
+const ICON_PAUSE = '<rect x="6" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none"/><rect x="14" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none"/>';
+
+function setRangePct(el) {
+  if (!el) return;
+  const min = Number(el.min || 0);
+  const max = Number(el.max || 100);
+  const val = Number(el.value || 0);
+  const pct = max > min ? clamp(((val - min) / (max - min)) * 100, 0, 100) : 0;
+  el.style.setProperty('--pct', `${pct.toFixed(2)}%`);
+}
+
 
 function persist() {
   saveProgress({
@@ -256,32 +296,133 @@ function computeCurrent() {
   });
 }
 
+function wrapDeg360(d) {
+  return ((Number(d) % 360) + 360) % 360;
+}
+
+function setTipAndAria(el, tip, aria) {
+  if (!el) return;
+  if (tip !== undefined) el.dataset.tip = tip;
+  if (aria !== undefined) el.setAttribute('aria-label', aria);
+}
+
+function updateZoomUI() {
+  const pctTxt = `${Math.round(state.zoom * 100)}%`;
+  const rst = document.getElementById('btn-zoom-reset');
+  const tog = document.getElementById('zoom-toggle-pct');
+  if (rst) {
+    rst.textContent = pctTxt;
+    rst.classList.toggle('modified', Math.abs(state.zoom - 1) > 0.01);
+  }
+  if (tog) tog.textContent = pctTxt;
+}
+
+function updatePlayButtonUI() {
+  const L = state.lang;
+  const ico = document.getElementById('ico-play');
+  const txt = document.getElementById('play-txt');
+  if (ico) ico.innerHTML = state.demoPlaying ? ICON_PAUSE : ICON_PLAY;
+  if (txt) txt.textContent = state.demoPlaying ? tUi(L, 'btnPauseDemo') : tUi(L, 'btnPlayDemo');
+}
+
+function updateDemoProgressUI() {
+  const L = state.lang;
+  const p = clamp(Number(state.demoProgress) || 0, 0, 100);
+  const scrub = document.getElementById('demo-scrub');
+  if (scrub && document.activeElement !== scrub && activeSliderId !== 'demo-scrub') {
+    scrub.value = String(p.toFixed(1));
+  }
+  if (scrub) setRangePct(scrub);
+  const badge = document.getElementById('demo-badge');
+  if (badge) badge.textContent = `${tUi(L, 'demoBadge')} · ${Math.round(p)}%`;
+  const fill = document.getElementById('film-pfill');
+  const thumb = document.getElementById('film-pthumb');
+  if (fill) fill.style.width = `${p.toFixed(2)}%`;
+  if (thumb) thumb.style.setProperty('--pct', `${p.toFixed(2)}%`);
+}
+
 function renderChromeText() {
   const L = state.lang;
   document.documentElement.lang = L;
   document.documentElement.dataset.theme = state.theme;
   document.title = `${tUi(L, 'appTitle')}｜${tUi(L, 'appSubtitle')}`;
   document.body.dataset.theatre = state.theatre ? '1' : '0';
+  document.body.classList.toggle('theatre-mode', state.theatre);
   document.body.dataset.teacher = state.teacherMode ? '1' : '0';
+  document.body.dataset.consoleMode = state.consoleMode;
 
   document.getElementById('ui-app-title').textContent = tUi(L, 'appTitle');
   document.getElementById('ui-app-sub').textContent = tUi(L, 'appSubtitle');
-  document.getElementById('btn-cheatsheet').textContent = `⊞ ${tUi(L, 'btnCheatSheet')}`;
-  document.getElementById('btn-quiz').textContent = `⚡ ${tUi(L, 'btnQuiz')}`;
-  document.getElementById('btn-notes').textContent = `📖 ${tUi(L, 'btnNotes')}`;
-  const teacherBtn = document.getElementById('btn-teacher');
-  teacherBtn.textContent = `🎓 ${tUi(L, 'btnTeacher')}`;
-  teacherBtn.classList.toggle('active', state.teacherMode);
-  const theatreBtn = document.getElementById('btn-theatre');
-  theatreBtn.textContent = `🎬 ${tUi(L, 'btnTheatre')}`;
-  theatreBtn.classList.toggle('active', state.theatre);
+
+  const btnCs = document.getElementById('btn-cheatsheet');
+  setTipAndAria(btnCs, tUi(L, 'tipCheatSheet'), tUi(L, 'btnCheatSheet'));
+  document.getElementById('lbl-short-cs').textContent = tUi(L, 'lblShortCheat');
+
+  const btnNotes = document.getElementById('btn-notes');
+  setTipAndAria(btnNotes, tUi(L, 'tipNotes'), tUi(L, 'btnNotes'));
+  document.getElementById('lbl-short-notes').textContent = tUi(L, 'lblShortNotes');
+
+  const btnQuiz = document.getElementById('btn-quiz');
+  setTipAndAria(btnQuiz, tUi(L, 'tipQuiz'), tUi(L, 'btnQuiz'));
+  document.getElementById('lbl-short-quiz').textContent = tUi(L, 'lblShortQuiz');
+
+  const btnTele = document.getElementById('btn-telemetry-toggle');
+  setTipAndAria(btnTele, tUi(L, 'tipTelemetry'), tUi(L, 'tipTelemetry'));
+  btnTele.setAttribute('aria-expanded', state.mobileTeleOpen ? 'true' : 'false');
+  btnTele.classList.toggle('on', state.mobileTeleOpen);
+  document.getElementById('lbl-short-tele').textContent = tUi(L, 'lblShortTele');
+
+  const btnTheme = document.getElementById('btn-theme');
+  const nextThemeTip = state.theme === 'dark' ? tUi(L, 'tipThemeLight') : tUi(L, 'tipThemeDark');
+  setTipAndAria(btnTheme, nextThemeTip, nextThemeTip);
+  document.getElementById('ico-theme').innerHTML = state.theme === 'dark' ? ICON_SUN : ICON_MOON;
+  document.getElementById('lbl-short-theme').textContent = state.theme === 'dark' ? tUi(L, 'lblShortThemeLight') : tUi(L, 'lblShortThemeDark');
+
+  const btnTheatre = document.getElementById('btn-theatre');
+  setTipAndAria(btnTheatre, tUi(L, 'tipTheatre'), tUi(L, 'btnTheatre'));
+  btnTheatre.classList.toggle('on', state.theatre);
+  btnTheatre.setAttribute('aria-pressed', state.theatre ? 'true' : 'false');
+  document.getElementById('lbl-short-theatre').textContent = tUi(L, 'lblShortTheatre');
+
+  const btnLang = document.getElementById('btn-lang');
+  btnLang.textContent = tUi(L, 'btnLang');
+  setTipAndAria(btnLang, tUi(L, 'tipLang'), tUi(L, 'tipLang'));
+
   document.getElementById('btn-theatre-exit').textContent = `✕ ${tUi(L, 'btnExitTheatre')}`;
-  document.getElementById('btn-theme').textContent = state.theme === 'dark' ? `☀ ${tUi(L, 'btnThemeLight')}` : `🌙 ${tUi(L, 'btnThemeDark')}`;
-  document.getElementById('btn-lang').textContent = tUi(L, 'btnLang');
-  document.getElementById('btn-reset').textContent = tUi(L, 'btnReset');
-  document.getElementById('ui-drag-hint').textContent = tUi(L, 'dragHint');
+  document.getElementById('btn-zoom-fit').textContent = tUi(L, 'zoomFit');
+  updateZoomUI();
+
+  document.getElementById('ui-drag-hint').textContent = tUi(L, 'scaleBadge');
   document.getElementById('ui-ctrl-title').textContent = tUi(L, 'ctrlTitle');
-  document.getElementById('ui-preset-title').textContent = tUi(L, 'presetTitle');
+  document.getElementById('dock-tag-1').textContent = tUi(L, 'dockRow1');
+  document.getElementById('dock-tag-2').textContent = tUi(L, 'dockRow2');
+
+  const btnOpts = document.getElementById('btn-options');
+  document.getElementById('options-btn-lbl').textContent = tUi(L, 'btnOptions');
+  btnOpts.classList.toggle('on', state.optionsOpen);
+  btnOpts.setAttribute('aria-expanded', state.optionsOpen ? 'true' : 'false');
+  document.getElementById('options-popover').hidden = !state.optionsOpen;
+  document.getElementById('opt-title').textContent = tUi(L, 'optTitle');
+
+  const teacherBtn = document.getElementById('btn-teacher');
+  teacherBtn.classList.toggle('on', state.teacherMode);
+  teacherBtn.setAttribute('aria-checked', state.teacherMode ? 'true' : 'false');
+  document.getElementById('opt-teacher-lbl').textContent = tUi(L, 'optTeacher');
+  document.getElementById('opt-teacher-state').textContent = state.teacherMode ? tUi(L, 'optOn') : tUi(L, 'optOff');
+  document.getElementById('ui-preset-title').textContent = tUi(L, 'optPresets');
+  document.getElementById('opt-cs-lbl').textContent = `⊞ ${tUi(L, 'btnCheatSheet')}`;
+
+  setTipAndAria(document.getElementById('btn-prev-sub'), tUi(L, 'btnPrevSub'), tUi(L, 'btnPrevSub'));
+  setTipAndAria(document.getElementById('btn-next-sub'), tUi(L, 'btnNextSub'), tUi(L, 'btnNextSub'));
+  setTipAndAria(document.getElementById('btn-reset'), tUi(L, 'btnReset'), tUi(L, 'btnReset'));
+  document.getElementById('reset-txt').textContent = tUi(L, 'btnReset');
+  document.getElementById('btn-speed').textContent = `${state.demoSpeed}×`;
+  const btnCm = document.getElementById('btn-console-mode');
+  setTipAndAria(btnCm, tUi(L, 'tipConsoleMode'), tUi(L, 'tipConsoleMode'));
+  btnCm.classList.toggle('on', state.consoleMode !== 'full');
+  updatePlayButtonUI();
+  updateDemoProgressUI();
+
   document.getElementById('ui-teacher-banner').textContent = tUi(L, 'teacherActive');
   document.getElementById('ui-disclaimer').textContent = tUi(L, 'disclaimerText');
   document.getElementById('ui-footer-brand').textContent = tUi(L, 'footerBrand');
@@ -309,7 +450,10 @@ function syncPresetChipsActive() {
       pb.dataset.preset = p.id;
       pb.textContent = p.id;
       pb.title = L === 'en' ? p.title.en : p.title.zh;
-      pb.onclick = () => applyPreset(p.id);
+      pb.onclick = () => {
+        setOptionsOpen(false);
+        applyPreset(p.id);
+      };
       presetWrap.appendChild(pb);
     }
     presetLang = L;
@@ -324,24 +468,26 @@ function renderDockAndSubs() {
   const dock = document.getElementById('station-dock');
   dock.innerHTML = '';
   for (let i = 0; i < 4; i++) {
+    const m = state.mastery[`s${i}`];
+    const done = m === 'explored' || m === 'mastered';
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = 'dock-btn' + (state.station === i ? ' active' : '');
-    b.innerHTML = `<small>0${i + 1}</small><span>${tUi(L, `station${i}`)}</span>`;
+    b.className = 'dock-pill pill-topic' + (state.station === i ? ' on' : '') + (done ? ' done' : '');
+    b.innerHTML = `<span class="dock-num">${i + 1}</span><span>${tUi(L, `station${i}`)}</span>`;
     b.onclick = () => goToStation(i, STATION_SUBS[i][0]);
     dock.appendChild(b);
   }
 
   const subRow = document.getElementById('sub-row');
   subRow.innerHTML = '';
-  for (const sub of STATION_SUBS[state.station]) {
+  STATION_SUBS[state.station].forEach((sub, idx) => {
     const sb = document.createElement('button');
     sb.type = 'button';
-    sb.className = 'sbtn' + (state.sub === sub ? ' active' : '');
-    sb.textContent = tUi(L, `sub_${sub}`);
+    sb.className = 'dock-pill pill-preset' + (state.sub === sub ? ' on' : '');
+    sb.innerHTML = `<span class="dock-num">${['i', 'ii', 'iii'][idx] || idx + 1}</span><span>${tUi(L, `sub_${sub}`)}</span>`;
     sb.onclick = () => goToStation(state.station, sub);
     subRow.appendChild(sb);
-  }
+  });
 
   syncPresetChipsActive();
 }
@@ -386,10 +532,38 @@ function renderReasonBar(comp) {
   const st = document.getElementById('ui-reason-status');
   st.textContent = badgeTxt;
   st.classList.toggle('trap', isTrap);
+
+  const kicker = document.getElementById('ui-hud-kicker');
+  const title = document.getElementById('ui-hud-title');
+  const info = document.getElementById('sceneinfo');
+  if (kicker) kicker.textContent = tUi(L, 'stationPrefix').replace('{n}', String(state.station + 1));
+  if (title) title.textContent = `${tUi(L, `station${state.station}`)}：${tUi(L, `sub_${state.sub}`)}`;
+  if (info) info.textContent = `${tUi(L, 'lblStationInfo').replace('{i}', String(state.station + 1))} · ${tUi(L, `sub_${state.sub}`)}`;
+
+  const mascot = document.getElementById('stage-mascot');
+  if (mascot) {
+    const wantSrc = isTrap
+      ? './assets/mascot/darwin_warn.webp'
+      : (state.sub === 'concyclic' && comp.isConcyclic)
+        ? './assets/mascot/darwin_victory.webp'
+        : './assets/mascot/darwin_idle.webp';
+    if (mascot.getAttribute('src') !== wantSrc) mascot.setAttribute('src', wantSrc);
+  }
 }
 
 function metricHtml(lbl, val, cls = '') {
   return `<div class="metric-box"><div class="metric-lbl">${lbl}</div><div class="metric-val ${cls}">${val}</div></div>`;
+}
+
+function sliderCardHtml(id, lbl, valId, valText, min, max, step, val) {
+  return `
+    <label class="slider" for="${id}">
+      <div class="slider-head">
+        <span class="slabel">${lbl}</span>
+        <span class="sval" id="${valId}">${valText}</span>
+      </div>
+      <input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${val}">
+    </label>`;
 }
 
 function getCtrlStructKey() {
@@ -404,103 +578,78 @@ function syncControlStructure(comp) {
   const L = state.lang;
   const grp = document.getElementById('ctrl-group');
   const s = state.sub;
-  let cHtml = '';
+  let cards = '';
+  let actions = '';
 
   if (s === 'perp') {
-    cHtml = `
+    cards =
+      sliderCardHtml('rng-chorda', tUi(L, 'lblChordA'), 'val-chorda', formatAngle(state.chordA, 0), 0, 360, 1, Math.round(wrapDeg360(state.chordA))) +
+      sliderCardHtml('rng-chordb', tUi(L, 'lblChordB'), 'val-chordb', formatAngle(state.chordB, 0), 0, 360, 1, Math.round(wrapDeg360(state.chordB))) +
+      (state.offCentre ? sliderCardHtml('rng-refx', tUi(L, 'lblRefOffset'), 'val-refx', formatNum(state.refX), -3.0, 3.0, 0.05, state.refX) : '');
+    actions = `
       <label class="toggle-row trap-box">
-        <span>${tUi(L, 'lblOffCentre')}</span>
         <input type="checkbox" id="chk-offcentre" ${state.offCentre ? 'checked' : ''}>
-      </label>
-      ${state.offCentre ? `
-      <div class="slider-row">
-        <div class="slider-top"><span>${tUi(L, 'lblRefOffset')}</span><span id="val-refx">${formatNum(state.refX)}</span></div>
-        <input type="range" id="rng-refx" min="-3.0" max="3.0" step="0.05" value="${state.refX}">
-      </div>` : ''}
-    `;
+        <span>${tUi(L, 'lblOffCentre')}</span>
+      </label>`;
   } else if (s === 'equal') {
-    cHtml = `
+    cards =
+      sliderCardHtml('rng-chorda', tUi(L, 'lblChordA'), 'val-chorda', formatAngle(state.chordA, 0), 0, 360, 1, Math.round(wrapDeg360(state.chordA))) +
+      sliderCardHtml('rng-chordc', tUi(L, 'lblChordC'), 'val-chordc', formatAngle(state.chordC, 0), 0, 360, 1, Math.round(wrapDeg360(state.chordC))) +
+      (!state.lockEqual ? sliderCardHtml('rng-span', tUi(L, 'lblChordSpan'), 'val-span', formatAngle(comp.effSpan, 0), 32, 174, 1, Math.round(comp.effSpan)) : '');
+    actions = `
       <label class="toggle-row">
-        <span>${tUi(L, 'lblLockEqual')}</span>
         <input type="checkbox" id="chk-lockeq" ${state.lockEqual ? 'checked' : ''}>
-      </label>
-      ${!state.lockEqual ? `
-      <div class="slider-row">
-        <div class="slider-top"><span>${tUi(L, 'lblChordSpan')}</span><span id="val-span">${formatAngle(comp.effSpan, 0)}</span></div>
-        <input type="range" id="rng-span" min="32" max="174" step="1" value="${Math.round(comp.effSpan)}">
-      </div>` : ''}
-    `;
-  } else if (s === 'centre' || s === 'semi') {
-    cHtml = `
-      <div class="slider-row">
-        <div class="slider-top"><span>${tUi(L, 'lblAngleC')}</span><span id="val-cdeg">${formatAngle(state.cDeg, 0)}</span></div>
-        <input type="range" id="rng-cdeg" min="0" max="360" step="1" value="${Math.round(state.cDeg)}">
-      </div>
-    `;
+        <span>${tUi(L, 'lblLockEqual')}</span>
+      </label>`;
+  } else if (s === 'centre') {
+    cards =
+      sliderCardHtml('rng-adeg', tUi(L, 'lblAngleA'), 'val-adeg', formatAngle(state.aDeg, 0), 0, 360, 1, Math.round(wrapDeg360(state.aDeg))) +
+      sliderCardHtml('rng-cdeg', tUi(L, 'lblAngleC'), 'val-cdeg', formatAngle(state.cDeg, 0), 0, 360, 1, Math.round(wrapDeg360(state.cDeg)));
+  } else if (s === 'semi') {
+    cards =
+      sliderCardHtml('rng-diamdeg', tUi(L, 'lblDiamDeg'), 'val-diamdeg', formatAngle(state.diamDeg, 0), 0, 360, 1, Math.round(wrapDeg360(state.diamDeg))) +
+      sliderCardHtml('rng-cdeg', tUi(L, 'lblAngleC'), 'val-cdeg', formatAngle(state.cDeg, 0), 0, 360, 1, Math.round(wrapDeg360(state.cDeg)));
   } else if (s === 'same' || s === 'ext') {
-    cHtml = `
-      <div class="slider-row">
-        <div class="slider-top"><span>${tUi(L, 'lblAngleD')}</span><span id="val-ddeg">${formatAngle(state.dDeg, 0)}</span></div>
-        <input type="range" id="rng-ddeg" min="0" max="360" step="1" value="${Math.round(state.dDeg)}">
-      </div>
-    `;
+    cards =
+      sliderCardHtml('rng-adeg', tUi(L, 'lblAngleA'), 'val-adeg', formatAngle(state.aDeg, 0), 0, 360, 1, Math.round(wrapDeg360(state.aDeg))) +
+      sliderCardHtml('rng-ddeg', tUi(L, 'lblAngleD'), 'val-ddeg', formatAngle(state.dDeg, 0), 0, 360, 1, Math.round(wrapDeg360(state.dDeg)));
   } else if (s === 'opp') {
-    cHtml = `
+    cards = state.trapOABC
+      ? sliderCardHtml('rng-adeg', tUi(L, 'lblAngleA'), 'val-adeg', formatAngle(state.aDeg, 0), 0, 360, 1, Math.round(wrapDeg360(state.aDeg))) +
+        sliderCardHtml('rng-bdeg', tUi(L, 'lblAngleB'), 'val-bdeg', formatAngle(state.bDeg, 0), 0, 360, 1, Math.round(wrapDeg360(state.bDeg)))
+      : sliderCardHtml('rng-adeg', tUi(L, 'lblAngleA'), 'val-adeg', formatAngle(state.aDeg, 0), 0, 360, 1, Math.round(wrapDeg360(state.aDeg))) +
+        sliderCardHtml('rng-ddeg', tUi(L, 'lblAngleD'), 'val-ddeg', formatAngle(state.dDeg, 0), 0, 360, 1, Math.round(wrapDeg360(state.dDeg)));
+    actions = `
       <label class="toggle-row trap-box">
-        <span>${tUi(L, 'lblTrapOABC')}</span>
         <input type="checkbox" id="chk-oabc" ${state.trapOABC ? 'checked' : ''}>
-      </label>
-      ${state.trapOABC ? `
-      <div class="slider-row">
-        <div class="slider-top"><span>${tUi(L, 'lblAngleB')}</span><span id="val-bdeg">${formatAngle(state.bDeg, 0)}</span></div>
-        <input type="range" id="rng-bdeg" min="0" max="360" step="1" value="${Math.round(state.bDeg)}">
-      </div>` : `
-      <div class="slider-row">
-        <div class="slider-top"><span>${tUi(L, 'lblAngleD')}</span><span id="val-ddeg">${formatAngle(state.dDeg, 0)}</span></div>
-        <input type="range" id="rng-ddeg" min="0" max="360" step="1" value="${Math.round(state.dDeg)}">
-      </div>`}
-    `;
+        <span>${tUi(L, 'lblTrapOABC')}</span>
+      </label>`;
   } else if (s === 'concyclic') {
-    cHtml = `
-      <div class="inline-btns">
-        <button type="button" class="tbtn accent" id="btn-snap-circle">${tUi(L, 'btnSnapCircle')}</button>
-      </div>
-    `;
+    const od = Math.hypot(state.dx, state.dy);
+    const dAng = wrapDeg360((Math.atan2(state.dy, state.dx) * 180) / Math.PI);
+    cards =
+      sliderCardHtml('rng-od', tUi(L, 'lblDistOD'), 'val-od', formatNum(od), 1.5, 8.5, 0.05, od.toFixed(2)) +
+      sliderCardHtml('rng-dang', tUi(L, 'lblAngleOD'), 'val-dang', formatAngle(dAng, 0), 0, 360, 1, Math.round(dAng));
+    actions = `<button type="button" class="btn accent" id="btn-snap-circle">${tUi(L, 'btnSnapCircle')}</button>`;
   } else if (s === 'rad') {
-    cHtml = `
-      <div class="slider-row">
-        <div class="slider-top"><span>${tUi(L, 'lblAngleP')}</span><span id="val-pdeg">${formatAngle(state.pDeg, 0)}</span></div>
-        <input type="range" id="rng-pdeg" min="0" max="360" step="1" value="${Math.round(state.pDeg)}">
-      </div>
-    `;
+    cards = sliderCardHtml('rng-pdeg', tUi(L, 'lblAngleP'), 'val-pdeg', formatAngle(state.pDeg, 0), 0, 360, 1, Math.round(wrapDeg360(state.pDeg)));
   } else if (s === 'kite') {
-    cHtml = `
-      <div class="slider-row">
-        <div class="slider-top"><span>${tUi(L, 'lblDistK')}</span><span id="val-distk">${formatNum(comp.distOK)}</span></div>
-        <input type="range" id="rng-distk" min="5.9" max="13.0" step="0.05" value="${comp.distOK.toFixed(2)}">
-      </div>
-    `;
+    const kAng = wrapDeg360((Math.atan2(state.ky, state.kx) * 180) / Math.PI);
+    cards =
+      sliderCardHtml('rng-distk', tUi(L, 'lblDistK'), 'val-distk', formatNum(comp.distOK), 5.9, 13.0, 0.05, comp.distOK.toFixed(2)) +
+      sliderCardHtml('rng-kang', tUi(L, 'lblAngleK'), 'val-kang', formatAngle(kAng, 0), 0, 360, 1, Math.round(kAng));
   } else {
-    cHtml = `
-      <div class="inline-btns">
-        <button type="button" class="sbtn ${state.side === 'right' ? 'active' : ''}" id="btn-side-r">${tUi(L, 'lblSideRight')}</button>
-        <button type="button" class="sbtn ${state.side === 'left' ? 'active' : ''}" id="btn-side-l">${tUi(L, 'lblSideLeft')}</button>
-      </div>
-      <div class="slider-row">
-        <div class="slider-top"><span>${tUi(L, 'lblLimitProof')}</span><span id="val-limitt">${state.limitT.toFixed(2)}</span></div>
-        <input type="range" id="rng-limitt" min="0" max="1" step="0.005" value="${state.limitT}">
-      </div>
-      <div class="inline-btns">
-        <button type="button" class="tbtn accent" id="btn-play-limit">${limitPlaying ? tUi(L, 'btnPauseLimit') : tUi(L, 'btnPlayLimit')}</button>
-      </div>
-      <div class="slider-row">
-        <div class="slider-top"><span>${tUi(L, 'lblAngleR')}</span><span id="val-rdeg">${formatAngle(state.rDeg, 0)}</span></div>
-        <input type="range" id="rng-rdeg" min="0" max="360" step="1" value="${Math.round(state.rDeg)}">
-      </div>
-    `;
+    cards =
+      sliderCardHtml('rng-limitt', tUi(L, 'lblLimitProof'), 'val-limitt', state.limitT.toFixed(2), 0, 1, 0.005, state.limitT) +
+      sliderCardHtml('rng-rdeg', tUi(L, 'lblAngleR'), 'val-rdeg', formatAngle(state.rDeg, 0), 0, 360, 1, Math.round(wrapDeg360(state.rDeg)));
+    actions = `
+      <button type="button" class="sbtn ${state.side === 'right' ? 'active' : ''}" id="btn-side-r">${tUi(L, 'lblSideRight')}</button>
+      <button type="button" class="sbtn ${state.side === 'left' ? 'active' : ''}" id="btn-side-l">${tUi(L, 'lblSideLeft')}</button>
+      <button type="button" class="btn accent" id="btn-play-limit">${limitPlaying ? tUi(L, 'btnPauseLimit') : tUi(L, 'btnPlayLimit')}</button>`;
   }
 
-  grp.innerHTML = cHtml;
+  grp.innerHTML = `<div class="ctrl-row">${cards}</div>${actions ? `<div class="ctrl-actions">${actions}</div>` : ''}`;
+  grp.querySelectorAll('input[type="range"]').forEach(setRangePct);
 
   const bind = (id, ev, fn) => {
     const el = document.getElementById(id);
@@ -515,7 +664,9 @@ function syncControlStructure(comp) {
     el.addEventListener('pointercancel', () => { if (activeSliderId === id) activeSliderId = null; });
     el.addEventListener('blur', () => { if (activeSliderId === id) activeSliderId = null; });
     el.addEventListener('input', (e) => {
+      stopDemoAnim();
       state.activePreset = null;
+      setRangePct(el);
       syncPresetChipsActive();
       onVal(Number(e.target.value));
       drawLiveUpdate();
@@ -526,14 +677,20 @@ function syncControlStructure(comp) {
     });
   };
 
-  bind('chk-offcentre', 'change', (e) => { state.activePreset = null; state.offCentre = e.target.checked; markExplored(); drawAll(); });
+  bind('chk-offcentre', 'change', (e) => { stopDemoAnim(); state.activePreset = null; state.offCentre = e.target.checked; markExplored(); drawAll(); });
+  bindSlider('rng-chorda', (v) => { state.chordA = v; });
+  bindSlider('rng-chordb', (v) => { state.chordB = v; });
+  bindSlider('rng-chordc', (v) => { state.chordC = v; });
   bindSlider('rng-refx', (v) => { state.refX = v; });
-  bind('chk-lockeq', 'change', (e) => { state.activePreset = null; state.lockEqual = e.target.checked; markExplored(); drawAll(); });
+  bind('chk-lockeq', 'change', (e) => { stopDemoAnim(); state.activePreset = null; state.lockEqual = e.target.checked; markExplored(); drawAll(); });
   bindSlider('rng-span', (v) => { state.spanDeg = v; });
+  bindSlider('rng-adeg', (v) => { state.aDeg = v; });
+  bindSlider('rng-diamdeg', (v) => { state.diamDeg = v; });
   bindSlider('rng-bdeg', (v) => { state.bDeg = v; });
   bindSlider('rng-cdeg', (v) => { state.cDeg = v; });
   bindSlider('rng-ddeg', (v) => { state.dDeg = v; });
   bind('chk-oabc', 'change', (e) => {
+    stopDemoAnim();
     state.activePreset = null;
     state.trapOABC = e.target.checked;
     if (state.trapOABC) {
@@ -549,8 +706,20 @@ function syncControlStructure(comp) {
     markExplored();
     drawAll();
   });
+  bindSlider('rng-od', (d) => {
+    const ang = Math.atan2(state.dy, state.dx);
+    state.dx = d * Math.cos(ang);
+    state.dy = d * Math.sin(ang);
+  });
+  bindSlider('rng-dang', (deg) => {
+    const d = Math.max(0.5, Math.hypot(state.dx, state.dy));
+    const rad = (deg * Math.PI) / 180;
+    state.dx = d * Math.cos(rad);
+    state.dy = d * Math.sin(rad);
+  });
   bind('btn-snap-circle', 'click', () => {
     if (lastComputed && lastComputed.snapD) {
+      stopDemoAnim();
       state.activePreset = null;
       state.dx = lastComputed.snapD.x;
       state.dy = lastComputed.snapD.y;
@@ -565,19 +734,29 @@ function syncControlStructure(comp) {
     state.kx = d * Math.cos(curAng);
     state.ky = d * Math.sin(curAng);
   });
+  bindSlider('rng-kang', (deg) => {
+    const d = Math.max(5.9, Math.hypot(state.kx, state.ky));
+    const rad = (deg * Math.PI) / 180;
+    state.kx = d * Math.cos(rad);
+    state.ky = d * Math.sin(rad);
+  });
   bind('btn-side-r', 'click', () => {
+    stopDemoAnim();
     state.activePreset = null;
     state.side = 'right';
     state.limitT = 1;
+    state.demoProgress = 100;
     stopLimitAnim();
     syncPresetChipsActive();
     markExplored();
     drawLiveUpdate();
   });
   bind('btn-side-l', 'click', () => {
+    stopDemoAnim();
     state.activePreset = null;
     state.side = 'left';
     state.limitT = 1;
+    state.demoProgress = 100;
     stopLimitAnim();
     syncPresetChipsActive();
     markExplored();
@@ -586,6 +765,7 @@ function syncControlStructure(comp) {
   bindSlider('rng-limitt', (v) => {
     stopLimitAnim();
     state.limitT = v;
+    state.demoProgress = clamp(v * 100, 0, 100);
     if (v < 0.999) state.side = 'right';
   });
   bind('btn-play-limit', 'click', toggleLimitAnim);
@@ -602,8 +782,11 @@ function syncSliderControl(id, value, valId, text) {
   const lbl = document.getElementById(valId);
   if (lbl) lbl.textContent = text;
   const el = document.getElementById(id);
-  if (el && document.activeElement !== el && activeSliderId !== id) {
-    el.value = String(value);
+  if (el) {
+    if (document.activeElement !== el && activeSliderId !== id) {
+      el.value = String(value);
+    }
+    setRangePct(el);
   }
 }
 
@@ -633,6 +816,8 @@ function updateReadoutsAndValues(comp) {
         metricHtml('∠OMA', formatAngle(comp.angleAtM), 'ok');
       fText = `r² = d² + (AB/2)²  ⇒  ${formatNum(comp.pythLHS)} = ${formatNum(comp.pythRHS)}`;
     }
+    syncSliderControl('rng-chorda', Math.round(wrapDeg360(state.chordA)), 'val-chorda', formatAngle(state.chordA, 0));
+    syncSliderControl('rng-chordb', Math.round(wrapDeg360(state.chordB)), 'val-chordb', formatAngle(state.chordB, 0));
     syncSliderControl('rng-refx', state.refX, 'val-refx', formatNum(state.refX));
     const chk = document.getElementById('chk-offcentre');
     if (chk) chk.checked = Boolean(state.offCentre);
@@ -645,6 +830,8 @@ function updateReadoutsAndValues(comp) {
     fText = comp.chordsEqual
       ? `AB = CD = ${formatNum(comp.lenAB)}  ⇔  d₁ = d₂ = ${formatNum(comp.d1)}`
       : `d₂ ${comp.d2 < comp.d1 ? '<' : '>'} d₁  ⇒  CD ${comp.lenCD > comp.lenAB ? '>' : '<'} AB`;
+    syncSliderControl('rng-chorda', Math.round(wrapDeg360(state.chordA)), 'val-chorda', formatAngle(state.chordA, 0));
+    syncSliderControl('rng-chordc', Math.round(wrapDeg360(state.chordC)), 'val-chordc', formatAngle(state.chordC, 0));
     syncSliderControl('rng-span', Math.round(comp.effSpan), 'val-span', formatAngle(comp.effSpan, 0));
     const chk = document.getElementById('chk-lockeq');
     if (chk) chk.checked = Boolean(state.lockEqual);
@@ -659,7 +846,8 @@ function updateReadoutsAndValues(comp) {
       metricHtml('∠AOB / ∠ACB', '2.00×') +
       metricHtml(tUi(L, 'lblShape'), tUi(L, shapeKey));
     fText = `${formatAngle(comp.centralDeg)} = 2 × ${formatAngle(comp.inscribedDeg)}`;
-    syncSliderControl('rng-cdeg', Math.round(state.cDeg), 'val-cdeg', formatAngle(state.cDeg, 0));
+    syncSliderControl('rng-adeg', Math.round(wrapDeg360(state.aDeg)), 'val-adeg', formatAngle(state.aDeg, 0));
+    syncSliderControl('rng-cdeg', Math.round(wrapDeg360(state.cDeg)), 'val-cdeg', formatAngle(state.cDeg, 0));
   } else if (s === 'semi') {
     mHtml =
       metricHtml('∠ACB', formatAngle(comp.angleC), 'ok') +
@@ -667,7 +855,8 @@ function updateReadoutsAndValues(comp) {
       metricHtml('∠CBA', formatAngle(comp.angleB)) +
       metricHtml('Σ △ABC', formatAngle(comp.sumCheck), 'ok');
     fText = `AB = 2R = ${formatNum(2 * comp.r)}  ⇒  ∠ACB = 90°  (C ≠ A, B)`;
-    syncSliderControl('rng-cdeg', Math.round(state.cDeg), 'val-cdeg', formatAngle(state.cDeg, 0));
+    syncSliderControl('rng-diamdeg', Math.round(wrapDeg360(state.diamDeg)), 'val-diamdeg', formatAngle(state.diamDeg, 0));
+    syncSliderControl('rng-cdeg', Math.round(wrapDeg360(state.cDeg)), 'val-cdeg', formatAngle(state.cDeg, 0));
   } else if (s === 'same') {
     mHtml =
       metricHtml('∠ACB', formatAngle(comp.angleC), 'ok') +
@@ -677,7 +866,8 @@ function updateReadoutsAndValues(comp) {
     fText = comp.sameArc
       ? (L === 'en' ? `Same arc: ∠ACB = ∠ADB = ${formatAngle(comp.angleC)}` : `同弓形：∠ACB = ∠ADB = ${formatAngle(comp.angleC)}`)
       : (L === 'en' ? `Opposite arcs: ∠ACB + ∠ADB = ${formatAngle(comp.sumDeg)} = 180°` : `相反兩側：∠ACB + ∠ADB = ${formatAngle(comp.sumDeg)} = 180°`);
-    syncSliderControl('rng-ddeg', Math.round(state.dDeg), 'val-ddeg', formatAngle(state.dDeg, 0));
+    syncSliderControl('rng-adeg', Math.round(wrapDeg360(state.aDeg)), 'val-adeg', formatAngle(state.aDeg, 0));
+    syncSliderControl('rng-ddeg', Math.round(wrapDeg360(state.dDeg)), 'val-ddeg', formatAngle(state.dDeg, 0));
   } else if (s === 'opp') {
     if (comp.trapOABC) {
       mHtml =
@@ -694,7 +884,8 @@ function updateReadoutsAndValues(comp) {
           ? `O is centre! ∠AOC = 2∠ABC = ${formatAngle(comp.interiorAOC)} <span class="nowrap">(not 180°−∠B)</span>`
           : `O 唔喺圓周！∠AOC = 2∠ABC = ${formatAngle(comp.interiorAOC)}<span class="nowrap">（唔係 180°−∠B）</span>`;
       }
-      syncSliderControl('rng-bdeg', Math.round(state.bDeg), 'val-bdeg', formatAngle(state.bDeg, 0));
+      syncSliderControl('rng-adeg', Math.round(wrapDeg360(state.aDeg)), 'val-adeg', formatAngle(state.aDeg, 0));
+      syncSliderControl('rng-bdeg', Math.round(wrapDeg360(state.bDeg)), 'val-bdeg', formatAngle(state.bDeg, 0));
     } else {
       mHtml =
         metricHtml(`∠${comp.oppPair1.names[0]}`, formatAngle(comp.oppPair1.a)) +
@@ -702,7 +893,8 @@ function updateReadoutsAndValues(comp) {
         metricHtml(`∠${comp.oppPair2.names[0]}`, formatAngle(comp.oppPair2.a)) +
         metricHtml(`∠${comp.oppPair2.names[1]}`, formatAngle(comp.oppPair2.b));
       fText = `∠${comp.oppPair1.names[0]}+∠${comp.oppPair1.names[1]} = 180°  |  ∠${comp.oppPair2.names[0]}+∠${comp.oppPair2.names[1]} = 180°`;
-      syncSliderControl('rng-ddeg', Math.round(state.dDeg), 'val-ddeg', formatAngle(state.dDeg, 0));
+      syncSliderControl('rng-adeg', Math.round(wrapDeg360(state.aDeg)), 'val-adeg', formatAngle(state.aDeg, 0));
+      syncSliderControl('rng-ddeg', Math.round(wrapDeg360(state.dDeg)), 'val-ddeg', formatAngle(state.dDeg, 0));
     }
     const chk = document.getElementById('chk-oabc');
     if (chk) chk.checked = Boolean(state.trapOABC);
@@ -713,8 +905,11 @@ function updateReadoutsAndValues(comp) {
       metricHtml(L === 'en' ? 'Adj. ∠BCD' : '鄰角 ∠BCD', formatAngle(comp.intAdjBCD)) +
       metricHtml(tUi(L, 'lblDiff'), formatAngle(comp.errDeg));
     fText = `∠DCE = ${formatAngle(comp.extAngleDCE)} = ∠BAD`;
-    syncSliderControl('rng-ddeg', Math.round(state.dDeg), 'val-ddeg', formatAngle(state.dDeg, 0));
+    syncSliderControl('rng-adeg', Math.round(wrapDeg360(state.aDeg)), 'val-adeg', formatAngle(state.aDeg, 0));
+    syncSliderControl('rng-ddeg', Math.round(wrapDeg360(state.dDeg)), 'val-ddeg', formatAngle(state.dDeg, 0));
   } else if (s === 'concyclic') {
+    const od = Math.hypot(state.dx, state.dy);
+    const dAng = wrapDeg360((Math.atan2(state.dy, state.dx) * 180) / Math.PI);
     mHtml =
       metricHtml('OD', formatNum(comp.distOD), comp.isConcyclic ? 'ok' : 'warn') +
       metricHtml('R', formatNum(comp.r)) +
@@ -723,6 +918,8 @@ function updateReadoutsAndValues(comp) {
     fText = comp.testMode === 'opp_supp'
       ? (L === 'en' ? `∠B + ∠D = ${formatAngle(comp.oppSum)}  (Concyclic iff 180°)` : `∠B + ∠D = ${formatAngle(comp.oppSum)}（等於 180° 即共圓）`)
       : (L === 'en' ? `|∠D − ∠B| = ${formatAngle(comp.sameSideDiff)}  (Concyclic iff 0°)` : `|∠D − ∠B| = ${formatAngle(comp.sameSideDiff)}（等於 0° 即共圓）`);
+    syncSliderControl('rng-od', od.toFixed(2), 'val-od', formatNum(od));
+    syncSliderControl('rng-dang', Math.round(dAng), 'val-dang', formatAngle(dAng, 0));
   } else if (s === 'rad') {
     mHtml =
       metricHtml('∠OPT', formatAngle(comp.angleOPT), 'ok') +
@@ -730,8 +927,9 @@ function updateReadoutsAndValues(comp) {
       metricHtml('P (°)', formatAngle(comp.pDeg, 0)) +
       metricHtml(tUi(L, 'lblPrecision'), PRECISION_POLICY.internal);
     fText = L === 'en' ? 'OP ⊥ tangent  ⇒  ∠OPT = 90°  (∀ P on circle)' : 'OP ⊥ 切線  ⇒  ∠OPT = 90°（任何圓周點 P）';
-    syncSliderControl('rng-pdeg', Math.round(state.pDeg), 'val-pdeg', formatAngle(state.pDeg, 0));
+    syncSliderControl('rng-pdeg', Math.round(wrapDeg360(state.pDeg)), 'val-pdeg', formatAngle(state.pDeg, 0));
   } else if (s === 'kite') {
+    const kAng = wrapDeg360((Math.atan2(state.ky, state.kx) * 180) / Math.PI);
     mHtml =
       metricHtml('KA', formatNum(comp.lenKA), 'ok') +
       metricHtml('KB', formatNum(comp.lenKB), 'ok') +
@@ -739,6 +937,7 @@ function updateReadoutsAndValues(comp) {
       metricHtml('∠AKB', formatAngle(comp.angleAKB));
     fText = `KA = KB = ${formatNum(comp.lenKA)}  |  ∠O + ∠K = ${formatAngle(comp.sumOK)}`;
     syncSliderControl('rng-distk', comp.distOK.toFixed(2), 'val-distk', formatNum(comp.distOK));
+    syncSliderControl('rng-kang', Math.round(kAng), 'val-kang', formatAngle(kAng, 0));
   } else {
     mHtml =
       metricHtml(comp.isAtLimit ? tUi(L, 'lblTanChordAng') : tUi(L, 'lblExtEPQ'), formatAngle(comp.isAtLimit ? comp.tanChordDeg : comp.secantExtDeg), 'ok') +
@@ -747,7 +946,7 @@ function updateReadoutsAndValues(comp) {
       metricHtml(tUi(L, 'lblDiff'), formatAngle(comp.isAtLimit ? comp.theoremErrDeg : comp.limitErrDeg));
     fText = getAltFormulaText(comp);
     syncSliderControl('rng-limitt', state.limitT, 'val-limitt', state.limitT.toFixed(2));
-    syncSliderControl('rng-rdeg', Math.round(state.rDeg), 'val-rdeg', formatAngle(state.rDeg, 0));
+    syncSliderControl('rng-rdeg', Math.round(wrapDeg360(state.rDeg)), 'val-rdeg', formatAngle(state.rDeg, 0));
     const btnR = document.getElementById('btn-side-r');
     const btnL = document.getElementById('btn-side-l');
     const btnPlay = document.getElementById('btn-play-limit');
@@ -759,6 +958,23 @@ function updateReadoutsAndValues(comp) {
   grid.innerHTML = mHtml;
   if (fHtml) form.innerHTML = fHtml;
   else form.textContent = fText;
+
+  if (state.mobileTeleOpen) {
+    const mTele = document.getElementById('mobile-telemetry');
+    const stEl = document.getElementById('ui-reason-status');
+    const stCls = stEl && stEl.classList.contains('trap') ? ' trap' : '';
+    const stTxt = stEl ? stEl.textContent : '';
+    if (mTele) {
+      mTele.innerHTML = `
+        <div class="tele-head" style="margin-bottom:6px;">
+          <span class="tele-kicker">${tUi(L, 'ctrlTitle')}</span>
+          <span class="reason-status${stCls}">${stTxt}</span>
+        </div>
+        <div class="mtele-grid">${mHtml}</div>
+        <div class="mtele-formula" style="margin-top:6px;">${fHtml || fText || ''}</div>`;
+    }
+  }
+  updateDemoProgressUI();
 }
 
 function renderControlsAndReadouts(comp) {
@@ -773,9 +989,13 @@ function markExplored() {
 
 function drawCanvasOnly() {
   lastComputed = computeCurrent();
+  const isWide = window.innerWidth >= 860;
   lastLayout = renderMainCanvas(canvas, ctx, state, lastComputed, {
     activeHandle,
     pulseTime: performance.now() / 1000,
+    zoom: state.zoom,
+    hasFloatingTele: isWide && !state.theatre,
+    hasMascot: isWide && !state.theatre,
   });
   renderReasonBar(lastComputed);
 }
@@ -797,6 +1017,8 @@ function drawAll() {
 
 function goToStation(stationIdx, sub, patch = null) {
   stopLimitAnim();
+  stopDemoAnim();
+  state.demoProgress = 0;
   const sIdx = clamp(Math.round(stationIdx), 0, 3);
   state.station = sIdx;
   const allowed = STATION_SUBS[sIdx];
@@ -812,6 +1034,8 @@ function applyPreset(id) {
   const p = PRESETS_P1_P8.find((x) => x.id === id);
   if (!p) return;
   stopLimitAnim();
+  stopDemoAnim();
+  state.demoProgress = 0;
   state.station = p.station;
   state.sub = p.sub;
   Object.assign(state, p.patch);
@@ -829,12 +1053,127 @@ function stopLimitAnim() {
   }
 }
 
+function stopDemoAnim() {
+  state.demoPlaying = false;
+  demoLastTs = 0;
+  if (demoRaf !== null) {
+    cancelAnimationFrame(demoRaf);
+    demoRaf = null;
+  }
+  updatePlayButtonUI();
+}
+
+function applyDemoProgress(pPct) {
+  const p = clamp(Number(pPct) || 0, 0, 100);
+  const u = p / 100;
+  state.demoProgress = p;
+  state.activePreset = null;
+  const s = state.sub;
+  if (s === 'perp') {
+    if (state.offCentre) state.refX = -2.2 + 4.4 * u;
+    else state.chordA = 175 + 70 * u;
+  } else if (s === 'equal') {
+    if (!state.lockEqual) state.spanDeg = 55 + 85 * u;
+    else state.chordA = 170 + 70 * u;
+  } else if (s === 'centre') {
+    state.cDeg = 40 + 245 * u;
+  } else if (s === 'semi') {
+    state.cDeg = 30 + 130 * u;
+  } else if (s === 'same') {
+    state.dDeg = 25 + 140 * u;
+  } else if (s === 'opp') {
+    if (state.trapOABC) state.bDeg = 35 + 110 * u;
+    else state.dDeg = 10 + 120 * u;
+  } else if (s === 'ext') {
+    state.dDeg = 15 + 80 * u;
+  } else if (s === 'concyclic') {
+    const ang = Math.atan2(state.dy, state.dx);
+    const od = 3.2 + 3.6 * u;
+    state.dx = od * Math.cos(ang);
+    state.dy = od * Math.sin(ang);
+  } else if (s === 'rad') {
+    state.pDeg = 360 * u;
+  } else if (s === 'kite') {
+    const ang = Math.atan2(state.ky, state.kx);
+    const d = 6.2 + 6.0 * u;
+    state.kx = d * Math.cos(ang);
+    state.ky = d * Math.sin(ang);
+  } else {
+    state.side = 'right';
+    state.limitT = u;
+  }
+}
+
+function toggleDemoAnim() {
+  if (state.demoPlaying) {
+    stopDemoAnim();
+    updateDemoProgressUI();
+    return;
+  }
+  stopLimitAnim();
+  if (state.demoProgress >= 99.5) state.demoProgress = 0;
+  state.demoPlaying = true;
+  demoLastTs = performance.now();
+  updatePlayButtonUI();
+  const baseDurMs = 7000;
+  const step = (now) => {
+    if (!state.demoPlaying) return;
+    const dt = Math.max(0, Math.min(80, now - demoLastTs));
+    demoLastTs = now;
+    const nextP = (state.demoProgress + (dt / baseDurMs) * 100 * state.demoSpeed) % 100;
+    applyDemoProgress(nextP);
+    syncPresetChipsActive();
+    drawLiveUpdate();
+    demoRaf = requestAnimationFrame(step);
+  };
+  applyDemoProgress(state.demoProgress);
+  drawLiveUpdate();
+  demoRaf = requestAnimationFrame(step);
+}
+
+function setOptionsOpen(open) {
+  state.optionsOpen = Boolean(open);
+  const btn = document.getElementById('btn-options');
+  const pop = document.getElementById('options-popover');
+  if (btn) {
+    btn.classList.toggle('on', state.optionsOpen);
+    btn.setAttribute('aria-expanded', state.optionsOpen ? 'true' : 'false');
+  }
+  if (pop) pop.hidden = !state.optionsOpen;
+}
+
+function setZoom(z) {
+  state.zoom = Math.round(clamp(Number(z) || 1, 0.7, 1.5) * 100) / 100;
+  updateZoomUI();
+  drawCanvasOnly();
+}
+
+function setConsoleMode(mode) {
+  state.consoleMode = CONSOLE_MODES.includes(mode) ? mode : 'full';
+  renderChromeText();
+  drawCanvasOnly();
+}
+
+function cycleConsoleMode() {
+  const idx = CONSOLE_MODES.indexOf(state.consoleMode);
+  setConsoleMode(CONSOLE_MODES[(idx + 1) % CONSOLE_MODES.length]);
+}
+
+function stepSub(delta) {
+  const curIdx = ALL_SUBS.findIndex(([st, sb]) => st === state.station && sb === state.sub);
+  const safeIdx = curIdx >= 0 ? curIdx : 0;
+  const nextIdx = (safeIdx + delta + ALL_SUBS.length) % ALL_SUBS.length;
+  const [nSt, nSb] = ALL_SUBS[nextIdx];
+  goToStation(nSt, nSb);
+}
+
 function toggleLimitAnim() {
   if (limitPlaying) {
     stopLimitAnim();
     updateReadoutsAndValues(lastComputed);
     return;
   }
+  stopDemoAnim();
   state.side = 'right';
   if (state.limitT >= 0.99) state.limitT = 0;
   limitPlaying = true;
@@ -846,6 +1185,7 @@ function toggleLimitAnim() {
     const p = clamp((now - startT) / durMs, 0, 1);
     const eased = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
     state.limitT = startVal + (1 - startVal) * eased;
+    state.demoProgress = clamp(state.limitT * 100, 0, 100);
     drawLiveUpdate();
     if (p < 1) limitRaf = requestAnimationFrame(tick);
     else {
@@ -879,6 +1219,7 @@ canvas.addEventListener('pointerdown', (e) => {
     }
   }
   if (!best) return;
+  stopDemoAnim();
   activeHandle = best.id;
   canvas.classList.add('dragging');
   try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
@@ -1353,19 +1694,45 @@ function closeModalEl(id, restore = true) {
   }
 }
 
-/* ---------------- Top Toolbar Events ---------------- */
+/* ---------------- Top Toolbar, Zoom, Popover & Transport Events ---------------- */
 document.getElementById('btn-cheatsheet').onclick = () => openCheatSheet(true);
 document.getElementById('btn-close-cs').onclick = () => openCheatSheet(false);
 document.getElementById('btn-quiz').onclick = () => openQuiz(true, 'speedrun');
 document.getElementById('btn-close-quiz').onclick = () => openQuiz(false);
 document.getElementById('btn-notes').onclick = () => openDrawer(true, 'notes');
 document.getElementById('btn-close-drawer').onclick = () => openDrawer(false);
+
+document.getElementById('btn-telemetry-toggle').onclick = () => {
+  state.mobileTeleOpen = !state.mobileTeleOpen;
+  const drawer = document.getElementById('mobile-telemetry-drawer');
+  if (drawer) drawer.classList.toggle('open', state.mobileTeleOpen);
+  const btn = document.getElementById('btn-telemetry-toggle');
+  if (btn) {
+    btn.classList.toggle('on', state.mobileTeleOpen);
+    btn.setAttribute('aria-expanded', state.mobileTeleOpen ? 'true' : 'false');
+  }
+  if (state.mobileTeleOpen && lastComputed) updateReadoutsAndValues(lastComputed);
+};
+
+document.getElementById('btn-options').onclick = (e) => {
+  e.stopPropagation();
+  setOptionsOpen(!state.optionsOpen);
+};
+document.getElementById('opt-cs-btn').onclick = () => {
+  setOptionsOpen(false);
+  openCheatSheet(true);
+};
+document.addEventListener('click', (e) => {
+  if (!state.optionsOpen) return;
+  if (!e.target.closest || !e.target.closest('.opts-anchor')) setOptionsOpen(false);
+});
+
 document.getElementById('btn-teacher').onclick = () => {
   state.teacherMode = !state.teacherMode;
   drawAll();
   if (document.getElementById('modal-quiz').classList.contains('open')) renderQuizModal();
 };
-document.getElementById('btn-theatre').onclick = () => { state.theatre = !state.theatre; drawAll(); };
+document.getElementById('btn-theatre').onclick = () => { state.theatre = !state.theatre; setOptionsOpen(false); drawAll(); };
 document.getElementById('btn-theatre-exit').onclick = () => { state.theatre = false; drawAll(); };
 document.getElementById('btn-theme').onclick = () => {
   state.theme = state.theme === 'dark' ? 'light' : 'dark';
@@ -1382,12 +1749,52 @@ document.getElementById('btn-lang').onclick = () => {
   if (document.getElementById('modal-quiz').classList.contains('open')) renderQuizModal();
   if (document.getElementById('drawer-panel').classList.contains('open')) renderDrawer();
 };
+
+// Stage zoom pill
+document.getElementById('btn-zoom-toggle').onclick = () => {
+  const wrap = document.getElementById('stage-zoom');
+  const open = wrap.classList.toggle('zoom-open');
+  document.getElementById('btn-zoom-toggle').setAttribute('aria-expanded', open ? 'true' : 'false');
+};
+document.getElementById('btn-zoom-out').onclick = () => setZoom(state.zoom - 0.15);
+document.getElementById('btn-zoom-in').onclick = () => setZoom(state.zoom + 0.15);
+document.getElementById('btn-zoom-reset').onclick = () => setZoom(1);
+document.getElementById('btn-zoom-fit').onclick = () => setZoom(1);
+
+// Integrated transport bar
+document.getElementById('btn-prev-sub').onclick = () => stepSub(-1);
+document.getElementById('btn-next-sub').onclick = () => stepSub(1);
+document.getElementById('btn-play').onclick = toggleDemoAnim;
+document.getElementById('btn-speed').onclick = () => {
+  const i = DEMO_SPEEDS.indexOf(state.demoSpeed);
+  state.demoSpeed = DEMO_SPEEDS[(i + 1) % DEMO_SPEEDS.length];
+  document.getElementById('btn-speed').textContent = `${state.demoSpeed}×`;
+};
+document.getElementById('btn-console-mode').onclick = cycleConsoleMode;
 document.getElementById('btn-reset').onclick = () => {
   stopLimitAnim();
+  stopDemoAnim();
+  state.demoProgress = 0;
+  state.zoom = 1;
   Object.assign(state, DEFAULT_PARAMS, SUB_DEFAULTS[state.sub] || {});
   state.activePreset = null;
   drawAll();
 };
+
+const demoScrub = document.getElementById('demo-scrub');
+demoScrub.addEventListener('pointerdown', () => { activeSliderId = 'demo-scrub'; });
+demoScrub.addEventListener('focus', () => { activeSliderId = 'demo-scrub'; });
+demoScrub.addEventListener('pointerup', () => { if (activeSliderId === 'demo-scrub') activeSliderId = null; });
+demoScrub.addEventListener('pointercancel', () => { if (activeSliderId === 'demo-scrub') activeSliderId = null; });
+demoScrub.addEventListener('blur', () => { if (activeSliderId === 'demo-scrub') activeSliderId = null; });
+demoScrub.addEventListener('input', (e) => {
+  stopLimitAnim();
+  stopDemoAnim();
+  setRangePct(demoScrub);
+  applyDemoProgress(Number(e.target.value));
+  syncPresetChipsActive();
+  drawLiveUpdate();
+});
 
 ['modal-cheatsheet', 'modal-quiz', 'drawer-panel'].forEach((id) => {
   document.getElementById(id).addEventListener('click', (e) => {
@@ -1400,11 +1807,31 @@ document.getElementById('btn-reset').onclick = () => {
 });
 
 document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape') return;
-  if (document.getElementById('modal-cheatsheet').classList.contains('open')) openCheatSheet(false);
-  else if (document.getElementById('modal-quiz').classList.contains('open')) openQuiz(false);
-  else if (document.getElementById('drawer-panel').classList.contains('open')) openDrawer(false);
-  else if (state.theatre) { state.theatre = false; drawAll(); }
+  const modalOpen =
+    document.getElementById('modal-cheatsheet').classList.contains('open') ||
+    document.getElementById('modal-quiz').classList.contains('open') ||
+    document.getElementById('drawer-panel').classList.contains('open');
+
+  if (e.key === 'Escape') {
+    if (state.optionsOpen) { setOptionsOpen(false); return; }
+    if (document.getElementById('modal-cheatsheet').classList.contains('open')) openCheatSheet(false);
+    else if (document.getElementById('modal-quiz').classList.contains('open')) openQuiz(false);
+    else if (document.getElementById('drawer-panel').classList.contains('open')) openDrawer(false);
+    else if (state.theatre) { state.theatre = false; drawAll(); }
+    return;
+  }
+
+  if (modalOpen) return;
+  const tag = (e.target && e.target.tagName) || '';
+  if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || tag === 'BUTTON') return;
+  if (e.key === ' ') {
+    e.preventDefault();
+    toggleDemoAnim();
+  } else if (e.key === 'c' || e.key === 'C') {
+    cycleConsoleMode();
+  } else if (e.key === 'f' || e.key === 'F') {
+    setZoom(1);
+  }
 });
 
 /* ---------------- ResizeObserver (zero distortion) ---------------- */
@@ -1423,12 +1850,34 @@ window.__sim = {
   setTheme: (t) => { state.theme = t === 'light' ? 'light' : 'dark'; persist(); drawAll(); },
   setLang: (l) => { state.lang = l === 'en' ? 'en' : 'zh-HK'; persist(); drawAll(); },
   setTheatre: (on) => { state.theatre = Boolean(on); drawAll(); },
+  setZoom: (z) => setZoom(z),
+  setConsoleMode: (m) => setConsoleMode(m),
+  toggleDemo: () => toggleDemoAnim(),
   openCheatSheet: (on) => openCheatSheet(Boolean(on)),
   openQuiz: (on, tab) => openQuiz(Boolean(on), tab),
   openDrawer: (on, tab) => openDrawer(Boolean(on), tab),
   setTeacherMode: (on) => { state.teacherMode = Boolean(on); drawAll(); },
-  reset: () => { stopLimitAnim(); Object.assign(state, DEFAULT_PARAMS, SUB_DEFAULTS[state.sub] || {}); state.activePreset = null; drawAll(); },
-  getState: () => ({ ...getSnapshot(), theme: state.theme, lang: state.lang, theatre: state.theatre, teacherMode: state.teacherMode }),
+  reset: () => {
+    stopLimitAnim();
+    stopDemoAnim();
+    state.demoProgress = 0;
+    state.zoom = 1;
+    Object.assign(state, DEFAULT_PARAMS, SUB_DEFAULTS[state.sub] || {});
+    state.activePreset = null;
+    drawAll();
+  },
+  getState: () => ({
+    ...getSnapshot(),
+    theme: state.theme,
+    lang: state.lang,
+    theatre: state.theatre,
+    teacherMode: state.teacherMode,
+    zoom: state.zoom,
+    consoleMode: state.consoleMode,
+    demoPlaying: state.demoPlaying,
+    demoSpeed: state.demoSpeed,
+    demoProgress: state.demoProgress,
+  }),
   getComputed: () => lastComputed,
   getMetrics: () => ({
     sx: lastLayout?.sx ?? 0,
@@ -1442,7 +1891,7 @@ window.__sim = {
 
 window.__film = {
   draw: () => drawCanvasOnly(),
-  setLimitT: (t) => { stopLimitAnim(); state.limitT = clamp(Number(t), 0, 1); drawAll(); },
+  setLimitT: (t) => { stopLimitAnim(); stopDemoAnim(); state.limitT = clamp(Number(t), 0, 1); state.demoProgress = clamp(state.limitT * 100, 0, 100); drawAll(); },
   setState: (patch) => { if (patch && typeof patch === 'object') Object.assign(state, patch); drawAll(); },
 };
 

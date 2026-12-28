@@ -9,6 +9,7 @@
  */
 
 import {
+  clamp,
   degToRad,
   normDeg,
   radToDeg,
@@ -25,7 +26,7 @@ export function getPalette(theme = 'dark') {
   if (theme === 'light') {
     return {
       isLight: true,
-      bg: '#FFFDF9',
+      bg: '#FFFDF8',
       grid: 'rgba(180, 140, 88, 0.16)',
       marginLine: 'rgba(217, 119, 6, 0.24)',
       circle: '#1E293B',
@@ -58,7 +59,7 @@ export function getPalette(theme = 'dark') {
   return {
     isLight: false,
     bg: '#080604',
-    grid: 'rgba(255, 213, 138, 0.05)',
+    grid: 'rgba(255, 210, 150, 0.055)',
     marginLine: null,
     circle: '#ffd58a',
     circleSoft: 'rgba(255, 213, 138, 0.56)',
@@ -113,11 +114,16 @@ function drawBackground(ctx, w, h, pal) {
       ctx.stroke();
     }
   } else {
-    const grad = ctx.createRadialGradient(w * 0.5, h * 0.48, 20, w * 0.5, h * 0.48, Math.max(w, h) * 0.62);
-    grad.addColorStop(0, 'rgba(255, 208, 128, 0.08)');
-    grad.addColorStop(0.55, 'rgba(255, 148, 96, 0.02)');
-    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.fillStyle = grad;
+    const g1 = ctx.createRadialGradient(w * 0.20, h * 0.28, 20, w * 0.20, h * 0.28, Math.max(w, h) * 0.58);
+    g1.addColorStop(0, 'rgba(96, 60, 24, 0.30)');
+    g1.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = g1;
+    ctx.fillRect(0, 0, w, h);
+
+    const g2 = ctx.createRadialGradient(w * 0.80, h * 0.72, 20, w * 0.80, h * 0.72, Math.max(w, h) * 0.52);
+    g2.addColorStop(0, 'rgba(84, 54, 22, 0.22)');
+    g2.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = g2;
     ctx.fillRect(0, 0, w, h);
 
     ctx.strokeStyle = pal.grid;
@@ -386,10 +392,12 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
 
   drawBackground(ctx, w, h, pal);
 
-  // Strict equal aspect ratio (sx === sy) tailored to sub-mode footprint
+  // Strict equal aspect ratio (sx === sy) with Cinema Stage safe zones & zoom
   const rWorld = computed.r || 5;
   const sub = state.sub;
-  const minSide = Math.min(w, h);
+  const zoom = clamp(Number(opts.zoom) || 1, 0.7, 1.5);
+  const hasFloatingTele = Boolean(opts.hasFloatingTele);
+  const hasMascot = Boolean(opts.hasMascot);
   const hasTopBanner =
     (sub === 'perp' && computed.offCentre) ||
     sub === 'equal' ||
@@ -398,37 +406,45 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
     sub === 'concyclic' ||
     (sub === 'alt' && !computed.isAtLimit);
   let topBanner = null;
-  let cx = w * 0.5;
-  let cy = h * 0.5;
-  let R = minSide * 0.34;
+
+  const isNarrow = w < 760;
+  const isShort = h < 260;
+  const topPad = isShort ? 36 : (hasTopBanner ? (isNarrow ? 80 : 60) : (isNarrow ? 50 : 44));
+  const botPad = isShort ? 38 : (isNarrow ? 56 : 62);
+  const leftPad = hasMascot ? 78 : 18;
+  const rightPad = hasFloatingTele ? 256 : 18;
+  const availW = Math.max(150, w - leftPad - rightPad);
+  const availH = Math.max(110, h - topPad - botPad);
+  const availMin = Math.min(availW, availH);
+
+  let cx = leftPad + availW * 0.5;
+  let cy = topPad + availH * 0.5;
+  let baseR = availMin * 0.40;
 
   if (sub === 'kite') {
-    R = minSide * 0.27;
-    cx = w * 0.36;
-    cy = h * 0.5;
-    // ensure K stays cleanly inside right side
-    const maxReach = Math.max(1.5, Math.hypot(computed.kx, computed.ky) / rWorld);
-    const availRight = w - cx - 44;
-    if (maxReach * R > availRight) {
-      R = Math.max(46, availRight / maxReach);
-    }
+    baseR = availMin * 0.34;
+    cx = leftPad + availW * 0.34;
   } else if (sub === 'concyclic') {
-    R = minSide * 0.285;
+    baseR = availMin * 0.35;
   } else if (sub === 'ext') {
-    R = minSide * 0.31;
-    cx = w * 0.44;
+    baseR = availMin * 0.36;
+    cx = leftPad + availW * 0.45;
   } else if (sub === 'alt') {
-    R = minSide * (computed.isAtLimit ? 0.33 : 0.295);
-    cy = h * 0.48;
+    baseR = availMin * (computed.isAtLimit ? 0.38 : 0.36);
   } else if (sub === 'rad') {
-    R = minSide * 0.30;
+    baseR = availMin * 0.36;
   } else if (hasTopBanner) {
-    R = minSide * 0.295;
+    baseR = availMin * 0.37;
   }
 
-  if (hasTopBanner) {
-    R = Math.min(R, Math.max(44, (h - 92) * 0.5));
-    cy = Math.max(48 + R, Math.min(h - 32 - R, h * 0.56));
+  let R = clamp(baseR * zoom, 38, Math.max(42, availMin * 0.54));
+
+  if (sub === 'kite') {
+    const maxReach = Math.max(1.5, Math.hypot(computed.kx, computed.ky) / rWorld);
+    const availRight = (w - rightPad - 20) - cx;
+    if (availRight > 40 && maxReach * R > availRight) {
+      R = Math.max(38, availRight / maxReach);
+    }
   }
 
   const sx = R / rWorld;
@@ -563,24 +579,27 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
     drawArcStroke(ctx, cx, cy, R, computed.subtStart, computed.subtSweep, col, 4.4, pal.isLight ? 0 : 9);
 
     // Draw angle sectors (supporting REFLEX > 180° accurately!)
+    const isCompact = R < 100;
     const scC = shortArcCCW(screenAngleDeg(C, A), screenAngleDeg(C, B));
-    drawSectorScreen(ctx, C, 38, scC.start, scC.sweep, hexAlpha(col, '36'), col, 2.1);
+    drawSectorScreen(ctx, C, isCompact ? 20 : 38, scC.start, scC.sweep, hexAlpha(col, '36'), col, 2.1);
 
     // Central sector matches the subtended arc directly
     const sStartO = computed.subtStart;
     const sSweepO = computed.subtSweep;
-    drawSectorScreen(ctx, O, computed.isReflex ? 36 : 32, sStartO, sSweepO, hexAlpha(pal.gold, computed.isReflex ? '38' : '2c'), computed.isReflex ? pal.amber : col, 2.2);
+    drawSectorScreen(ctx, O, isCompact ? (computed.isReflex ? 20 : 18) : (computed.isReflex ? 36 : 32), sStartO, sSweepO, hexAlpha(pal.gold, computed.isReflex ? '38' : '2c'), computed.isReflex ? pal.amber : col, 2.2);
 
     drawLine(ctx, C, A, col, 2.7, [], pal.isLight ? 0 : 6);
     drawLine(ctx, C, B, col, 2.7, [], pal.isLight ? 0 : 6);
     drawLine(ctx, O, A, pal.gold, 2.6, [], pal.isLight ? 0 : 5);
     drawLine(ctx, O, B, pal.gold, 2.6, [], pal.isLight ? 0 : 5);
 
-    const lblCPos = bisectPoint(C, A, B, 56);
+    const lblCPos = bisectPoint(C, A, B, isCompact ? Math.min(34, R * 0.42) : 56);
     const midORad = degToRad(sStartO + sSweepO / 2);
-    const lblOPos = { x: O.x + Math.cos(midORad) * 52, y: O.y - Math.sin(midORad) * 52 };
+    const lblODist = isCompact ? Math.min(34, R * 0.50) : 52;
+    const lblOPos = { x: O.x + Math.cos(midORad) * lblODist, y: O.y - Math.sin(midORad) * lblODist };
+    const pillFs = isCompact ? 10.5 : 13.5;
 
-    drawPill(ctx, lblCPos.x, lblCPos.y, formatAngle(computed.inscribedDeg), pal.ink, pal.pillBg, col, 13.5);
+    drawPill(ctx, lblCPos.x, lblCPos.y, formatAngle(computed.inscribedDeg), pal.ink, pal.pillBg, col, pillFs, isCompact ? 5 : 7, isCompact ? 2.5 : 3.5);
     drawPill(
       ctx,
       lblOPos.x,
@@ -589,7 +608,9 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
       pal.ink,
       pal.pillBg,
       computed.isReflex ? pal.amber : col,
-      13.5
+      pillFs,
+      isCompact ? 5 : 7,
+      isCompact ? 2.5 : 3.5
     );
 
     drawDragHandle(ctx, A, pal.gold, pal, activeHandle === 'A', pulse);
@@ -599,10 +620,10 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
     pushHandle('B', B, 'circle');
     pushHandle('C', C, 'circle');
 
-    drawVertexLabel(ctx, { x: O.x, y: O.y - 16 }, O.x, O.y, 'O', 2, pal.gold, pal, 12.5);
-    drawVertexLabel(ctx, A, cx, cy, 'A', 21, pal.ink, pal);
-    drawVertexLabel(ctx, B, cx, cy, 'B', 21, pal.ink, pal);
-    drawVertexLabel(ctx, C, cx, cy, 'C', 21, pal.ink, pal);
+    drawVertexLabel(ctx, { x: O.x + (isCompact ? 13 : 0), y: O.y - (isCompact ? 10 : 16) }, O.x, O.y, 'O', 2, pal.gold, pal, isCompact ? 11 : 12.5);
+    drawVertexLabel(ctx, A, cx, cy, 'A', isCompact ? 16 : 21, pal.ink, pal, isCompact ? 12 : 14);
+    drawVertexLabel(ctx, B, cx, cy, 'B', isCompact ? 16 : 21, pal.ink, pal, isCompact ? 12 : 14);
+    drawVertexLabel(ctx, C, cx, cy, 'C', isCompact ? 15 : 21, pal.ink, pal, isCompact ? 12 : 14);
   } else if (sub === 'semi') {
     /* ------------ STATION 2b: Semicircle 90° ------------ */
     const A = toScreen(computed.A);
@@ -1015,7 +1036,9 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
 
   // Draw top banner last so vertices/labels can never obscure or collide with it
   if (topBanner) {
-    drawPill(ctx, cx, 22, topBanner.text, topBanner.ink, topBanner.bg, topBanner.bd, topBanner.font);
+    const bx = isNarrow ? w * 0.5 : cx;
+    const by = isNarrow ? 56 : 26;
+    drawPill(ctx, bx, by, topBanner.text, topBanner.ink, topBanner.bg, topBanner.bd, isNarrow ? Math.min(10.5, topBanner.font) : topBanner.font);
   }
 
   return { sx, sy, cx, cy, R, width: w, height: h, handles };
