@@ -462,6 +462,7 @@ body[data-teacher="1"] .teacher-banner { display: block; }
   color: var(--gold);
   line-height: 1.45;
 }
+.formula-card .nowrap { white-space: nowrap; }
 .ctrl-group {
   display: flex;
   flex-direction: column;
@@ -486,7 +487,10 @@ body[data-teacher="1"] .teacher-banner { display: block; }
 input[type="range"] {
   width: 100%;
   accent-color: var(--gold);
-  height: 20px;
+  height: 28px;
+  margin: 2px 0;
+  cursor: pointer;
+  touch-action: none;
 }
 .toggle-row {
   display: flex;
@@ -734,6 +738,7 @@ body[data-theatre="1"] .btn-theatre-exit {
   font-weight: 800;
   text-align: left;
 }
+.opt-btn.selected { background: var(--gold-bg); border-color: var(--gold-line); color: var(--gold); }
 .opt-btn.correct { background: var(--ok-bg); border-color: var(--ok-bd); color: var(--ok-ink); }
 .opt-btn.wrong { background: var(--danger-bg); border-color: var(--danger-bd); color: var(--danger-ink); }
 

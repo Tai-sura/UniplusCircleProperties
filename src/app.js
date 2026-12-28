@@ -79,6 +79,20 @@ const DEFAULT_PARAMS = {
   limitT: 1,
 };
 
+const SUB_DEFAULTS = Object.freeze({
+  perp: { chordA: 208, chordB: 332, offCentre: false, refX: 2.0, refY: 0.6 },
+  equal: { chordA: 205, chordB: 305, chordC: 35, spanDeg: 100, lockEqual: true },
+  centre: { aDeg: 215, bDeg: 325, cDeg: 102 },
+  semi: { diamDeg: 180, cDeg: 120 },
+  same: { aDeg: 218, bDeg: 322, cDeg: 128, dDeg: 52 },
+  opp: { trapOABC: false, aDeg: 148, bDeg: 222, cDeg: 322, dDeg: 52 },
+  ext: { aDeg: 132, bDeg: 220, cDeg: 324, dDeg: 42 },
+  concyclic: { aDeg: 148, bDeg: 224, cDeg: 326, dx: 4.5, dy: 4.9 },
+  rad: { pDeg: 0 },
+  kite: { kx: 9.435, ky: 0 },
+  alt: { pDeg: 270, qDeg: 38, rDeg: 148, side: 'right', limitT: 1 },
+});
+
 const SUB_REASON_MAP = {
   perp: { en: 'line from centre ⊥ chord', zh: '圓心至弦的垂線' },
   equal: { en: 'equal chords, equidistant from centre', zh: '等弦與圓心等距' },
@@ -125,6 +139,9 @@ if (query.preset) {
 let lastComputed = null;
 let lastLayout = null;
 let activeHandle = null;
+let activeSliderId = null;
+let lastCtrlStructKey = '';
+let presetLang = '';
 let limitRaf = null;
 let limitPlaying = false;
 let quizTab = 'speedrun';
@@ -243,6 +260,7 @@ function renderChromeText() {
   const L = state.lang;
   document.documentElement.lang = L;
   document.documentElement.dataset.theme = state.theme;
+  document.title = `${tUi(L, 'appTitle')}｜${tUi(L, 'appSubtitle')}`;
   document.body.dataset.theatre = state.theatre ? '1' : '0';
   document.body.dataset.teacher = state.teacherMode ? '1' : '0';
 
@@ -279,6 +297,28 @@ function renderChromeText() {
   document.getElementById('btn-close-drawer').textContent = tUi(L, 'btnClose');
 }
 
+function syncPresetChipsActive() {
+  const L = state.lang;
+  const presetWrap = document.getElementById('preset-pills');
+  if (presetLang !== L || presetWrap.children.length !== PRESETS_P1_P8.length) {
+    presetWrap.innerHTML = '';
+    for (const p of PRESETS_P1_P8) {
+      const pb = document.createElement('button');
+      pb.type = 'button';
+      pb.className = 'pchip';
+      pb.dataset.preset = p.id;
+      pb.textContent = p.id;
+      pb.title = L === 'en' ? p.title.en : p.title.zh;
+      pb.onclick = () => applyPreset(p.id);
+      presetWrap.appendChild(pb);
+    }
+    presetLang = L;
+  }
+  for (const el of presetWrap.querySelectorAll('.pchip')) {
+    el.classList.toggle('active', state.activePreset === el.dataset.preset);
+  }
+}
+
 function renderDockAndSubs() {
   const L = state.lang;
   const dock = document.getElementById('station-dock');
@@ -303,17 +343,7 @@ function renderDockAndSubs() {
     subRow.appendChild(sb);
   }
 
-  const presetWrap = document.getElementById('preset-pills');
-  presetWrap.innerHTML = '';
-  for (const p of PRESETS_P1_P8) {
-    const pb = document.createElement('button');
-    pb.type = 'button';
-    pb.className = 'pchip' + (state.activePreset === p.id ? ' active' : '');
-    pb.textContent = p.id;
-    pb.title = L === 'en' ? p.title.en : p.title.zh;
-    pb.onclick = () => applyPreset(p.id);
-    presetWrap.appendChild(pb);
-  }
+  syncPresetChipsActive();
 }
 
 function renderReasonBar(comp) {
@@ -362,33 +392,21 @@ function metricHtml(lbl, val, cls = '') {
   return `<div class="metric-box"><div class="metric-lbl">${lbl}</div><div class="metric-val ${cls}">${val}</div></div>`;
 }
 
-function renderControlsAndReadouts(comp) {
-  const L = state.lang;
-  const grid = document.getElementById('metric-grid');
-  const form = document.getElementById('formula-card');
-  const grp = document.getElementById('ctrl-group');
+function getCtrlStructKey() {
+  return `${state.lang}|${state.sub}|${state.offCentre ? 1 : 0}|${state.lockEqual ? 1 : 0}|${state.trapOABC ? 1 : 0}`;
+}
 
-  let mHtml = '';
-  let fText = '';
+function syncControlStructure(comp) {
+  const key = getCtrlStructKey();
+  if (key === lastCtrlStructKey) return;
+  lastCtrlStructKey = key;
+
+  const L = state.lang;
+  const grp = document.getElementById('ctrl-group');
+  const s = state.sub;
   let cHtml = '';
 
-  const s = state.sub;
   if (s === 'perp') {
-    if (comp.offCentre) {
-      mHtml =
-        metricHtml('AF', formatNum(comp.distAF), 'warn') +
-        metricHtml('FB', formatNum(comp.distFB), 'warn') +
-        metricHtml('PF', formatNum(comp.distPF)) +
-        metricHtml('AM = MB', formatNum(comp.distAM));
-      fText = `AF = ${formatNum(comp.distAF)} ≠ FB = ${formatNum(comp.distFB)}  (P ≠ O)`;
-    } else {
-      mHtml =
-        metricHtml('AM = MB', formatNum(comp.distAM), 'ok') +
-        metricHtml('OM (d)', formatNum(comp.distOM)) +
-        metricHtml('AB', formatNum(comp.chordLen)) +
-        metricHtml('∠OMA', formatAngle(comp.angleAtM), 'ok');
-      fText = `r² = d² + (AB/2)²  ⇒  ${formatNum(comp.pythLHS)} = ${formatNum(comp.pythRHS)}`;
-    }
     cHtml = `
       <label class="toggle-row trap-box">
         <span>${tUi(L, 'lblOffCentre')}</span>
@@ -396,19 +414,11 @@ function renderControlsAndReadouts(comp) {
       </label>
       ${state.offCentre ? `
       <div class="slider-row">
-        <div class="slider-top"><span>${tUi(L, 'lblRefOffset')}</span><span>${formatNum(state.refX)}</span></div>
-        <input type="range" id="rng-refx" min="-3.0" max="3.0" step="0.1" value="${state.refX}">
+        <div class="slider-top"><span>${tUi(L, 'lblRefOffset')}</span><span id="val-refx">${formatNum(state.refX)}</span></div>
+        <input type="range" id="rng-refx" min="-3.0" max="3.0" step="0.05" value="${state.refX}">
       </div>` : ''}
     `;
   } else if (s === 'equal') {
-    mHtml =
-      metricHtml('AB', formatNum(comp.lenAB)) +
-      metricHtml('CD', formatNum(comp.lenCD), comp.chordsEqual ? 'ok' : '') +
-      metricHtml('d₁ (OM₁)', formatNum(comp.d1)) +
-      metricHtml('d₂ (OM₂)', formatNum(comp.d2), comp.equidistant ? 'ok' : 'warn');
-    fText = comp.chordsEqual
-      ? `AB = CD = ${formatNum(comp.lenAB)}  ⇔  d₁ = d₂ = ${formatNum(comp.d1)}`
-      : `d₂ ${comp.d2 < comp.d1 ? '<' : '>'} d₁  ⇒  CD ${comp.lenCD > comp.lenAB ? '>' : '<'} AB`;
     cHtml = `
       <label class="toggle-row">
         <span>${tUi(L, 'lblLockEqual')}</span>
@@ -416,73 +426,25 @@ function renderControlsAndReadouts(comp) {
       </label>
       ${!state.lockEqual ? `
       <div class="slider-row">
-        <div class="slider-top"><span>${tUi(L, 'lblChordSpan')}</span><span>${formatAngle(comp.effSpan, 0)}</span></div>
+        <div class="slider-top"><span>${tUi(L, 'lblChordSpan')}</span><span id="val-span">${formatAngle(comp.effSpan, 0)}</span></div>
         <input type="range" id="rng-span" min="32" max="174" step="1" value="${Math.round(comp.effSpan)}">
       </div>` : ''}
     `;
-  } else if (s === 'centre') {
-    const shapeKey = comp.shapeKind === 'arrow' ? 'shapeArrow'
-      : comp.shapeKind === 'overlap' ? 'shapeOverlap'
-      : comp.shapeKind === 'reflex' ? 'shapeReflex'
-      : 'shapeSemi';
-    mHtml =
-      metricHtml(comp.isReflex ? tUi(L, 'lblReflexAOB') : '∠AOB', formatAngle(comp.centralDeg), comp.isReflex ? 'warn' : '') +
-      metricHtml('∠ACB', formatAngle(comp.inscribedDeg), 'ok') +
-      metricHtml('∠AOB / ∠ACB', '2.00×') +
-      metricHtml(tUi(L, 'lblShape'), tUi(L, shapeKey));
-    fText = `${formatAngle(comp.centralDeg)} = 2 × ${formatAngle(comp.inscribedDeg)}`;
+  } else if (s === 'centre' || s === 'semi') {
     cHtml = `
       <div class="slider-row">
-        <div class="slider-top"><span>${tUi(L, 'lblAngleC')}</span><span>${formatAngle(state.cDeg, 0)}</span></div>
-        <input type="range" id="rng-cdeg" min="0" max="359" step="1" value="${Math.round(state.cDeg)}">
+        <div class="slider-top"><span>${tUi(L, 'lblAngleC')}</span><span id="val-cdeg">${formatAngle(state.cDeg, 0)}</span></div>
+        <input type="range" id="rng-cdeg" min="0" max="360" step="1" value="${Math.round(state.cDeg)}">
       </div>
     `;
-  } else if (s === 'semi') {
-    mHtml =
-      metricHtml('∠ACB', formatAngle(comp.angleC), 'ok') +
-      metricHtml('∠CAB', formatAngle(comp.angleA)) +
-      metricHtml('∠CBA', formatAngle(comp.angleB)) +
-      metricHtml('Σ △ABC', formatAngle(comp.sumCheck), 'ok');
-    fText = `AB = 2R = ${formatNum(2 * comp.r)}  ⇒  ∠ACB = 90°  (C ≠ A, B)`;
+  } else if (s === 'same' || s === 'ext') {
     cHtml = `
       <div class="slider-row">
-        <div class="slider-top"><span>${tUi(L, 'lblAngleC')}</span><span>${formatAngle(state.cDeg, 0)}</span></div>
-        <input type="range" id="rng-cdeg" min="0" max="359" step="1" value="${Math.round(state.cDeg)}">
-      </div>
-    `;
-  } else if (s === 'same') {
-    mHtml =
-      metricHtml('∠ACB', formatAngle(comp.angleC), 'ok') +
-      metricHtml('∠ADB', formatAngle(comp.angleD), comp.sameArc ? 'ok' : 'warn') +
-      metricHtml(comp.sameArc ? '|∠C−∠D|' : '∠C+∠D', comp.sameArc ? formatAngle(comp.diffDeg) : formatAngle(comp.sumDeg)) +
-      metricHtml(L === 'en' ? 'Arc AB' : '弧 AB', formatAngle(comp.arcABDeg));
-    fText = comp.sameArc
-      ? (L === 'en' ? `Same arc: ∠ACB = ∠ADB = ${formatAngle(comp.angleC)}` : `同弓形：∠ACB = ∠ADB = ${formatAngle(comp.angleC)}`)
-      : (L === 'en' ? `Opposite arcs: ∠ACB + ∠ADB = ${formatAngle(comp.sumDeg)} = 180°` : `相反兩側：∠ACB + ∠ADB = ${formatAngle(comp.sumDeg)} = 180°`);
-    cHtml = `
-      <div class="slider-row">
-        <div class="slider-top"><span>${tUi(L, 'lblAngleD')}</span><span>${formatAngle(state.dDeg, 0)}</span></div>
-        <input type="range" id="rng-ddeg" min="0" max="359" step="1" value="${Math.round(state.dDeg)}">
+        <div class="slider-top"><span>${tUi(L, 'lblAngleD')}</span><span id="val-ddeg">${formatAngle(state.dDeg, 0)}</span></div>
+        <input type="range" id="rng-ddeg" min="0" max="360" step="1" value="${Math.round(state.dDeg)}">
       </div>
     `;
   } else if (s === 'opp') {
-    if (comp.trapOABC) {
-      mHtml =
-        metricHtml('∠ABC', formatAngle(comp.angleB)) +
-        metricHtml(L === 'en' ? '∠AOC (int.)' : '∠AOC (內)', formatAngle(comp.interiorAOC), 'warn') +
-        metricHtml(L === 'en' ? 'Reflex ∠AOC' : '反角 ∠AOC', formatAngle(comp.reflexAOC)) +
-        metricHtml('∠B + ∠O', formatAngle(comp.sumOB), 'warn');
-      fText = L === 'en'
-        ? `O is centre! ∠AOC = 2∠ABC = ${formatAngle(comp.interiorAOC)} (not 180°−∠B)`
-        : `O 唔喺圓周！∠AOC = 2∠ABC = ${formatAngle(comp.interiorAOC)}（唔係 180°−∠B）`;
-    } else {
-      mHtml =
-        metricHtml(`∠${comp.oppPair1.names[0]}`, formatAngle(comp.oppPair1.a)) +
-        metricHtml(`∠${comp.oppPair1.names[1]}`, formatAngle(comp.oppPair1.b)) +
-        metricHtml(`∠${comp.oppPair2.names[0]}`, formatAngle(comp.oppPair2.a)) +
-        metricHtml(`∠${comp.oppPair2.names[1]}`, formatAngle(comp.oppPair2.b));
-      fText = `∠${comp.oppPair1.names[0]}+∠${comp.oppPair1.names[1]} = 180°  |  ∠${comp.oppPair2.names[0]}+∠${comp.oppPair2.names[1]} = 180°`;
-    }
     cHtml = `
       <label class="toggle-row trap-box">
         <span>${tUi(L, 'lblTrapOABC')}</span>
@@ -490,112 +452,89 @@ function renderControlsAndReadouts(comp) {
       </label>
       ${state.trapOABC ? `
       <div class="slider-row">
-        <div class="slider-top"><span>${tUi(L, 'lblAngleB')}</span><span>${formatAngle(state.bDeg, 0)}</span></div>
-        <input type="range" id="rng-bdeg" min="0" max="359" step="1" value="${Math.round(state.bDeg)}">
+        <div class="slider-top"><span>${tUi(L, 'lblAngleB')}</span><span id="val-bdeg">${formatAngle(state.bDeg, 0)}</span></div>
+        <input type="range" id="rng-bdeg" min="0" max="360" step="1" value="${Math.round(state.bDeg)}">
       </div>` : `
       <div class="slider-row">
-        <div class="slider-top"><span>${tUi(L, 'lblAngleD')}</span><span>${formatAngle(state.dDeg, 0)}</span></div>
-        <input type="range" id="rng-ddeg" min="0" max="359" step="1" value="${Math.round(state.dDeg)}">
+        <div class="slider-top"><span>${tUi(L, 'lblAngleD')}</span><span id="val-ddeg">${formatAngle(state.dDeg, 0)}</span></div>
+        <input type="range" id="rng-ddeg" min="0" max="360" step="1" value="${Math.round(state.dDeg)}">
       </div>`}
     `;
-  } else if (s === 'ext') {
-    mHtml =
-      metricHtml(L === 'en' ? 'Ext. ∠DCE' : '外角 ∠DCE', formatAngle(comp.extAngleDCE), 'ok') +
-      metricHtml(L === 'en' ? 'Int. Opp. ∠BAD' : '內對角 ∠BAD', formatAngle(comp.intOppAngleBAD), 'ok') +
-      metricHtml(L === 'en' ? 'Adj. ∠BCD' : '鄰角 ∠BCD', formatAngle(comp.intAdjBCD)) +
-      metricHtml(tUi(L, 'lblDiff'), formatAngle(comp.errDeg));
-    fText = `∠DCE = ${formatAngle(comp.extAngleDCE)} = ∠BAD`;
-    cHtml = `
-      <div class="slider-row">
-        <div class="slider-top"><span>${tUi(L, 'lblAngleD')}</span><span>${formatAngle(state.dDeg, 0)}</span></div>
-        <input type="range" id="rng-ddeg" min="0" max="359" step="1" value="${Math.round(state.dDeg)}">
-      </div>
-    `;
   } else if (s === 'concyclic') {
-    mHtml =
-      metricHtml('OD', formatNum(comp.distOD), comp.isConcyclic ? 'ok' : 'warn') +
-      metricHtml('R', formatNum(comp.r)) +
-      metricHtml('∠ABC', formatAngle(comp.angleB)) +
-      metricHtml('∠ADC', formatAngle(comp.angleD), comp.isConcyclic ? 'ok' : 'warn');
-    fText = comp.testMode === 'opp_supp'
-      ? (L === 'en' ? `∠B + ∠D = ${formatAngle(comp.oppSum)}  (Concyclic iff 180°)` : `∠B + ∠D = ${formatAngle(comp.oppSum)}（等於 180° 即共圓）`)
-      : (L === 'en' ? `|∠D − ∠B| = ${formatAngle(comp.sameSideDiff)}  (Concyclic iff 0°)` : `|∠D − ∠B| = ${formatAngle(comp.sameSideDiff)}（等於 0° 即共圓）`);
     cHtml = `
       <div class="inline-btns">
         <button type="button" class="tbtn accent" id="btn-snap-circle">${tUi(L, 'btnSnapCircle')}</button>
       </div>
     `;
   } else if (s === 'rad') {
-    mHtml =
-      metricHtml('∠OPT', formatAngle(comp.angleOPT), 'ok') +
-      metricHtml('OP (R)', formatNum(comp.r)) +
-      metricHtml('P (°)', formatAngle(comp.pDeg, 0)) +
-      metricHtml(tUi(L, 'lblPrecision'), PRECISION_POLICY.internal);
-    fText = L === 'en' ? 'OP ⊥ tangent  ⇒  ∠OPT = 90°  (∀ P on circle)' : 'OP ⊥ 切線  ⇒  ∠OPT = 90°（任何圓周點 P）';
     cHtml = `
       <div class="slider-row">
-        <div class="slider-top"><span>${tUi(L, 'lblAngleP')}</span><span>${formatAngle(state.pDeg, 0)}</span></div>
-        <input type="range" id="rng-pdeg" min="0" max="359" step="1" value="${Math.round(state.pDeg)}">
+        <div class="slider-top"><span>${tUi(L, 'lblAngleP')}</span><span id="val-pdeg">${formatAngle(state.pDeg, 0)}</span></div>
+        <input type="range" id="rng-pdeg" min="0" max="360" step="1" value="${Math.round(state.pDeg)}">
       </div>
     `;
   } else if (s === 'kite') {
-    mHtml =
-      metricHtml('KA', formatNum(comp.lenKA), 'ok') +
-      metricHtml('KB', formatNum(comp.lenKB), 'ok') +
-      metricHtml('∠AOB', formatAngle(comp.angleAOB)) +
-      metricHtml('∠AKB', formatAngle(comp.angleAKB));
-    fText = `KA = KB = ${formatNum(comp.lenKA)}  |  ∠O + ∠K = ${formatAngle(comp.sumOK)}`;
     cHtml = `
       <div class="slider-row">
-        <div class="slider-top"><span>${tUi(L, 'lblDistK')}</span><span>${formatNum(comp.distOK)}</span></div>
-        <input type="range" id="rng-distk" min="6.0" max="12.5" step="0.1" value="${comp.distOK.toFixed(1)}">
+        <div class="slider-top"><span>${tUi(L, 'lblDistK')}</span><span id="val-distk">${formatNum(comp.distOK)}</span></div>
+        <input type="range" id="rng-distk" min="5.9" max="13.0" step="0.05" value="${comp.distOK.toFixed(2)}">
       </div>
     `;
   } else {
-    mHtml =
-      metricHtml(comp.isAtLimit ? tUi(L, 'lblTanChordAng') : tUi(L, 'lblExtEPQ'), formatAngle(comp.isAtLimit ? comp.tanChordDeg : comp.secantExtDeg), 'ok') +
-      metricHtml(comp.isAtLimit ? tUi(L, 'lblOppAng') : tUi(L, 'lblOppSRQ'), formatAngle(comp.isAtLimit ? comp.altInscribedDeg : comp.oppCyclicDeg), 'ok') +
-      metricHtml(tUi(L, 'lblLimitT'), comp.limitT.toFixed(2)) +
-      metricHtml(tUi(L, 'lblDiff'), formatAngle(comp.isAtLimit ? comp.theoremErrDeg : comp.limitErrDeg));
-    fText = comp.isAtLimit
-      ? (L === 'en' ? `Tan-chord ∠ = ${formatAngle(comp.tanChordDeg)} = Opp. inscribed ∠` : `切弦角 = ${formatAngle(comp.tanChordDeg)} = 交錯圓周角`)
-      : `S → P (${comp.limitT.toFixed(2)}): ∠EPQ = ∠SRQ = ${formatAngle(comp.secantExtDeg)}`;
     cHtml = `
       <div class="inline-btns">
         <button type="button" class="sbtn ${state.side === 'right' ? 'active' : ''}" id="btn-side-r">${tUi(L, 'lblSideRight')}</button>
         <button type="button" class="sbtn ${state.side === 'left' ? 'active' : ''}" id="btn-side-l">${tUi(L, 'lblSideLeft')}</button>
       </div>
       <div class="slider-row">
-        <div class="slider-top"><span>${tUi(L, 'lblLimitProof')}</span><span>${state.limitT.toFixed(2)}</span></div>
-        <input type="range" id="rng-limitt" min="0" max="1" step="0.01" value="${state.limitT}">
+        <div class="slider-top"><span>${tUi(L, 'lblLimitProof')}</span><span id="val-limitt">${state.limitT.toFixed(2)}</span></div>
+        <input type="range" id="rng-limitt" min="0" max="1" step="0.005" value="${state.limitT}">
       </div>
       <div class="inline-btns">
         <button type="button" class="tbtn accent" id="btn-play-limit">${limitPlaying ? tUi(L, 'btnPauseLimit') : tUi(L, 'btnPlayLimit')}</button>
       </div>
       <div class="slider-row">
-        <div class="slider-top"><span>${tUi(L, 'lblAngleR')}</span><span>${formatAngle(state.rDeg, 0)}</span></div>
-        <input type="range" id="rng-rdeg" min="0" max="359" step="1" value="${Math.round(state.rDeg)}">
+        <div class="slider-top"><span>${tUi(L, 'lblAngleR')}</span><span id="val-rdeg">${formatAngle(state.rDeg, 0)}</span></div>
+        <input type="range" id="rng-rdeg" min="0" max="360" step="1" value="${Math.round(state.rDeg)}">
       </div>
     `;
   }
 
-  grid.innerHTML = mHtml;
-  form.textContent = fText;
   grp.innerHTML = cHtml;
 
-  // Bind control events
   const bind = (id, ev, fn) => {
     const el = document.getElementById(id);
     if (el) el.addEventListener(ev, fn);
   };
-  bind('chk-offcentre', 'change', (e) => { state.offCentre = e.target.checked; markExplored(); drawAll(); });
-  bind('rng-refx', 'input', (e) => { state.refX = Number(e.target.value); markExplored(); drawAll(); });
-  bind('chk-lockeq', 'change', (e) => { state.lockEqual = e.target.checked; markExplored(); drawAll(); });
-  bind('rng-span', 'input', (e) => { state.spanDeg = Number(e.target.value); markExplored(); drawAll(); });
-  bind('rng-bdeg', 'input', (e) => { state.bDeg = Number(e.target.value); markExplored(); drawAll(); });
-  bind('rng-cdeg', 'input', (e) => { state.cDeg = Number(e.target.value); markExplored(); drawAll(); });
-  bind('rng-ddeg', 'input', (e) => { state.dDeg = Number(e.target.value); markExplored(); drawAll(); });
+  const bindSlider = (id, onVal) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener('pointerdown', () => { activeSliderId = id; });
+    el.addEventListener('focus', () => { activeSliderId = id; });
+    el.addEventListener('pointerup', () => { if (activeSliderId === id) activeSliderId = null; });
+    el.addEventListener('pointercancel', () => { if (activeSliderId === id) activeSliderId = null; });
+    el.addEventListener('blur', () => { if (activeSliderId === id) activeSliderId = null; });
+    el.addEventListener('input', (e) => {
+      state.activePreset = null;
+      syncPresetChipsActive();
+      onVal(Number(e.target.value));
+      drawLiveUpdate();
+    });
+    el.addEventListener('change', () => {
+      if (activeSliderId === id) activeSliderId = null;
+      markExplored();
+    });
+  };
+
+  bind('chk-offcentre', 'change', (e) => { state.activePreset = null; state.offCentre = e.target.checked; markExplored(); drawAll(); });
+  bindSlider('rng-refx', (v) => { state.refX = v; });
+  bind('chk-lockeq', 'change', (e) => { state.activePreset = null; state.lockEqual = e.target.checked; markExplored(); drawAll(); });
+  bindSlider('rng-span', (v) => { state.spanDeg = v; });
+  bindSlider('rng-bdeg', (v) => { state.bDeg = v; });
+  bindSlider('rng-cdeg', (v) => { state.cDeg = v; });
+  bindSlider('rng-ddeg', (v) => { state.dDeg = v; });
   bind('chk-oabc', 'change', (e) => {
+    state.activePreset = null;
     state.trapOABC = e.target.checked;
     if (state.trapOABC) {
       state.aDeg = 205;
@@ -612,26 +551,219 @@ function renderControlsAndReadouts(comp) {
   });
   bind('btn-snap-circle', 'click', () => {
     if (lastComputed && lastComputed.snapD) {
+      state.activePreset = null;
       state.dx = lastComputed.snapD.x;
       state.dy = lastComputed.snapD.y;
+      syncPresetChipsActive();
       markExplored();
-      drawAll();
+      drawLiveUpdate();
     }
   });
-  bind('rng-pdeg', 'input', (e) => { state.pDeg = Number(e.target.value); markExplored(); drawAll(); });
-  bind('rng-distk', 'input', (e) => {
-    const d = Number(e.target.value);
+  bindSlider('rng-pdeg', (v) => { state.pDeg = v; });
+  bindSlider('rng-distk', (d) => {
     const curAng = Math.atan2(state.ky, state.kx);
     state.kx = d * Math.cos(curAng);
     state.ky = d * Math.sin(curAng);
-    markExplored();
-    drawAll();
   });
-  bind('btn-side-r', 'click', () => { state.side = 'right'; state.limitT = 1; stopLimitAnim(); drawAll(); });
-  bind('btn-side-l', 'click', () => { state.side = 'left'; state.limitT = 1; stopLimitAnim(); drawAll(); });
-  bind('rng-limitt', 'input', (e) => { stopLimitAnim(); state.limitT = Number(e.target.value); markExplored(); drawAll(); });
+  bind('btn-side-r', 'click', () => {
+    state.activePreset = null;
+    state.side = 'right';
+    state.limitT = 1;
+    stopLimitAnim();
+    syncPresetChipsActive();
+    markExplored();
+    drawLiveUpdate();
+  });
+  bind('btn-side-l', 'click', () => {
+    state.activePreset = null;
+    state.side = 'left';
+    state.limitT = 1;
+    stopLimitAnim();
+    syncPresetChipsActive();
+    markExplored();
+    drawLiveUpdate();
+  });
+  bindSlider('rng-limitt', (v) => {
+    stopLimitAnim();
+    state.limitT = v;
+    if (v < 0.999) state.side = 'right';
+  });
   bind('btn-play-limit', 'click', toggleLimitAnim);
-  bind('rng-rdeg', 'input', (e) => { state.rDeg = Number(e.target.value); markExplored(); drawAll(); });
+  bindSlider('rng-rdeg', (v) => { state.rDeg = v; });
+}
+
+function getAltFormulaText(comp) {
+  return comp.isAtLimit
+    ? (state.lang === 'en' ? `Tan-chord ∠ = ${formatAngle(comp.tanChordDeg)} = Opp. inscribed ∠` : `切弦角 = ${formatAngle(comp.tanChordDeg)} = 交錯圓周角`)
+    : `S → P (${comp.limitT.toFixed(2)}): ∠EPQ = ∠SRQ = ${formatAngle(comp.secantExtDeg)}`;
+}
+
+function syncSliderControl(id, value, valId, text) {
+  const lbl = document.getElementById(valId);
+  if (lbl) lbl.textContent = text;
+  const el = document.getElementById(id);
+  if (el && document.activeElement !== el && activeSliderId !== id) {
+    el.value = String(value);
+  }
+}
+
+function updateReadoutsAndValues(comp) {
+  const L = state.lang;
+  const grid = document.getElementById('metric-grid');
+  const form = document.getElementById('formula-card');
+
+  let mHtml = '';
+  let fHtml = '';
+  let fText = null;
+  const s = state.sub;
+
+  if (s === 'perp') {
+    if (comp.offCentre) {
+      mHtml =
+        metricHtml('AF', formatNum(comp.distAF), 'warn') +
+        metricHtml('FB', formatNum(comp.distFB), 'warn') +
+        metricHtml('PF', formatNum(comp.distPF)) +
+        metricHtml('AM = MB', formatNum(comp.distAM));
+      fText = `AF = ${formatNum(comp.distAF)} ${comp.isBisected ? '=' : '≠'} FB = ${formatNum(comp.distFB)}  (P ≠ O)`;
+    } else {
+      mHtml =
+        metricHtml('AM = MB', formatNum(comp.distAM), 'ok') +
+        metricHtml('OM (d)', formatNum(comp.distOM)) +
+        metricHtml('AB', formatNum(comp.chordLen)) +
+        metricHtml('∠OMA', formatAngle(comp.angleAtM), 'ok');
+      fText = `r² = d² + (AB/2)²  ⇒  ${formatNum(comp.pythLHS)} = ${formatNum(comp.pythRHS)}`;
+    }
+    syncSliderControl('rng-refx', state.refX, 'val-refx', formatNum(state.refX));
+    const chk = document.getElementById('chk-offcentre');
+    if (chk) chk.checked = Boolean(state.offCentre);
+  } else if (s === 'equal') {
+    mHtml =
+      metricHtml('AB', formatNum(comp.lenAB)) +
+      metricHtml('CD', formatNum(comp.lenCD), comp.chordsEqual ? 'ok' : '') +
+      metricHtml('d₁ (OM₁)', formatNum(comp.d1)) +
+      metricHtml('d₂ (OM₂)', formatNum(comp.d2), comp.equidistant ? 'ok' : 'warn');
+    fText = comp.chordsEqual
+      ? `AB = CD = ${formatNum(comp.lenAB)}  ⇔  d₁ = d₂ = ${formatNum(comp.d1)}`
+      : `d₂ ${comp.d2 < comp.d1 ? '<' : '>'} d₁  ⇒  CD ${comp.lenCD > comp.lenAB ? '>' : '<'} AB`;
+    syncSliderControl('rng-span', Math.round(comp.effSpan), 'val-span', formatAngle(comp.effSpan, 0));
+    const chk = document.getElementById('chk-lockeq');
+    if (chk) chk.checked = Boolean(state.lockEqual);
+  } else if (s === 'centre') {
+    const shapeKey = comp.shapeKind === 'arrow' ? 'shapeArrow'
+      : comp.shapeKind === 'overlap' ? 'shapeOverlap'
+      : comp.shapeKind === 'reflex' ? 'shapeReflex'
+      : 'shapeSemi';
+    mHtml =
+      metricHtml(comp.isReflex ? tUi(L, 'lblReflexAOB') : '∠AOB', formatAngle(comp.centralDeg), comp.isReflex ? 'warn' : '') +
+      metricHtml('∠ACB', formatAngle(comp.inscribedDeg), 'ok') +
+      metricHtml('∠AOB / ∠ACB', '2.00×') +
+      metricHtml(tUi(L, 'lblShape'), tUi(L, shapeKey));
+    fText = `${formatAngle(comp.centralDeg)} = 2 × ${formatAngle(comp.inscribedDeg)}`;
+    syncSliderControl('rng-cdeg', Math.round(state.cDeg), 'val-cdeg', formatAngle(state.cDeg, 0));
+  } else if (s === 'semi') {
+    mHtml =
+      metricHtml('∠ACB', formatAngle(comp.angleC), 'ok') +
+      metricHtml('∠CAB', formatAngle(comp.angleA)) +
+      metricHtml('∠CBA', formatAngle(comp.angleB)) +
+      metricHtml('Σ △ABC', formatAngle(comp.sumCheck), 'ok');
+    fText = `AB = 2R = ${formatNum(2 * comp.r)}  ⇒  ∠ACB = 90°  (C ≠ A, B)`;
+    syncSliderControl('rng-cdeg', Math.round(state.cDeg), 'val-cdeg', formatAngle(state.cDeg, 0));
+  } else if (s === 'same') {
+    mHtml =
+      metricHtml('∠ACB', formatAngle(comp.angleC), 'ok') +
+      metricHtml('∠ADB', formatAngle(comp.angleD), comp.sameArc ? 'ok' : 'warn') +
+      metricHtml(comp.sameArc ? '|∠C−∠D|' : '∠C+∠D', comp.sameArc ? formatAngle(comp.diffDeg) : formatAngle(comp.sumDeg)) +
+      metricHtml(L === 'en' ? 'Arc AB' : '弧 AB', formatAngle(comp.arcABDeg));
+    fText = comp.sameArc
+      ? (L === 'en' ? `Same arc: ∠ACB = ∠ADB = ${formatAngle(comp.angleC)}` : `同弓形：∠ACB = ∠ADB = ${formatAngle(comp.angleC)}`)
+      : (L === 'en' ? `Opposite arcs: ∠ACB + ∠ADB = ${formatAngle(comp.sumDeg)} = 180°` : `相反兩側：∠ACB + ∠ADB = ${formatAngle(comp.sumDeg)} = 180°`);
+    syncSliderControl('rng-ddeg', Math.round(state.dDeg), 'val-ddeg', formatAngle(state.dDeg, 0));
+  } else if (s === 'opp') {
+    if (comp.trapOABC) {
+      mHtml =
+        metricHtml('∠ABC', formatAngle(comp.angleB)) +
+        metricHtml(L === 'en' ? '∠AOC (int.)' : '∠AOC (內)', formatAngle(comp.interiorAOC), 'warn') +
+        metricHtml(L === 'en' ? 'Reflex ∠AOC' : '反角 ∠AOC', formatAngle(comp.reflexAOC)) +
+        metricHtml('∠B + ∠O', formatAngle(comp.sumOB), 'warn');
+      if (comp.subtSweep > 180) {
+        fHtml = L === 'en'
+          ? `O is centre! Reflex ∠AOC = 2∠ABC = ${formatAngle(comp.reflexAOC)} <span class="nowrap">(not 180°−∠B)</span>`
+          : `O 唔喺圓周！反角 ∠AOC = 2∠ABC = ${formatAngle(comp.reflexAOC)}<span class="nowrap">（唔係 180°−∠B）</span>`;
+      } else {
+        fHtml = L === 'en'
+          ? `O is centre! ∠AOC = 2∠ABC = ${formatAngle(comp.interiorAOC)} <span class="nowrap">(not 180°−∠B)</span>`
+          : `O 唔喺圓周！∠AOC = 2∠ABC = ${formatAngle(comp.interiorAOC)}<span class="nowrap">（唔係 180°−∠B）</span>`;
+      }
+      syncSliderControl('rng-bdeg', Math.round(state.bDeg), 'val-bdeg', formatAngle(state.bDeg, 0));
+    } else {
+      mHtml =
+        metricHtml(`∠${comp.oppPair1.names[0]}`, formatAngle(comp.oppPair1.a)) +
+        metricHtml(`∠${comp.oppPair1.names[1]}`, formatAngle(comp.oppPair1.b)) +
+        metricHtml(`∠${comp.oppPair2.names[0]}`, formatAngle(comp.oppPair2.a)) +
+        metricHtml(`∠${comp.oppPair2.names[1]}`, formatAngle(comp.oppPair2.b));
+      fText = `∠${comp.oppPair1.names[0]}+∠${comp.oppPair1.names[1]} = 180°  |  ∠${comp.oppPair2.names[0]}+∠${comp.oppPair2.names[1]} = 180°`;
+      syncSliderControl('rng-ddeg', Math.round(state.dDeg), 'val-ddeg', formatAngle(state.dDeg, 0));
+    }
+    const chk = document.getElementById('chk-oabc');
+    if (chk) chk.checked = Boolean(state.trapOABC);
+  } else if (s === 'ext') {
+    mHtml =
+      metricHtml(L === 'en' ? 'Ext. ∠DCE' : '外角 ∠DCE', formatAngle(comp.extAngleDCE), 'ok') +
+      metricHtml(L === 'en' ? 'Int. Opp. ∠BAD' : '內對角 ∠BAD', formatAngle(comp.intOppAngleBAD), 'ok') +
+      metricHtml(L === 'en' ? 'Adj. ∠BCD' : '鄰角 ∠BCD', formatAngle(comp.intAdjBCD)) +
+      metricHtml(tUi(L, 'lblDiff'), formatAngle(comp.errDeg));
+    fText = `∠DCE = ${formatAngle(comp.extAngleDCE)} = ∠BAD`;
+    syncSliderControl('rng-ddeg', Math.round(state.dDeg), 'val-ddeg', formatAngle(state.dDeg, 0));
+  } else if (s === 'concyclic') {
+    mHtml =
+      metricHtml('OD', formatNum(comp.distOD), comp.isConcyclic ? 'ok' : 'warn') +
+      metricHtml('R', formatNum(comp.r)) +
+      metricHtml('∠ABC', formatAngle(comp.angleB)) +
+      metricHtml('∠ADC', formatAngle(comp.angleD), comp.isConcyclic ? 'ok' : 'warn');
+    fText = comp.testMode === 'opp_supp'
+      ? (L === 'en' ? `∠B + ∠D = ${formatAngle(comp.oppSum)}  (Concyclic iff 180°)` : `∠B + ∠D = ${formatAngle(comp.oppSum)}（等於 180° 即共圓）`)
+      : (L === 'en' ? `|∠D − ∠B| = ${formatAngle(comp.sameSideDiff)}  (Concyclic iff 0°)` : `|∠D − ∠B| = ${formatAngle(comp.sameSideDiff)}（等於 0° 即共圓）`);
+  } else if (s === 'rad') {
+    mHtml =
+      metricHtml('∠OPT', formatAngle(comp.angleOPT), 'ok') +
+      metricHtml('OP (R)', formatNum(comp.r)) +
+      metricHtml('P (°)', formatAngle(comp.pDeg, 0)) +
+      metricHtml(tUi(L, 'lblPrecision'), PRECISION_POLICY.internal);
+    fText = L === 'en' ? 'OP ⊥ tangent  ⇒  ∠OPT = 90°  (∀ P on circle)' : 'OP ⊥ 切線  ⇒  ∠OPT = 90°（任何圓周點 P）';
+    syncSliderControl('rng-pdeg', Math.round(state.pDeg), 'val-pdeg', formatAngle(state.pDeg, 0));
+  } else if (s === 'kite') {
+    mHtml =
+      metricHtml('KA', formatNum(comp.lenKA), 'ok') +
+      metricHtml('KB', formatNum(comp.lenKB), 'ok') +
+      metricHtml('∠AOB', formatAngle(comp.angleAOB)) +
+      metricHtml('∠AKB', formatAngle(comp.angleAKB));
+    fText = `KA = KB = ${formatNum(comp.lenKA)}  |  ∠O + ∠K = ${formatAngle(comp.sumOK)}`;
+    syncSliderControl('rng-distk', comp.distOK.toFixed(2), 'val-distk', formatNum(comp.distOK));
+  } else {
+    mHtml =
+      metricHtml(comp.isAtLimit ? tUi(L, 'lblTanChordAng') : tUi(L, 'lblExtEPQ'), formatAngle(comp.isAtLimit ? comp.tanChordDeg : comp.secantExtDeg), 'ok') +
+      metricHtml(comp.isAtLimit ? tUi(L, 'lblOppAng') : tUi(L, 'lblOppSRQ'), formatAngle(comp.isAtLimit ? comp.altInscribedDeg : comp.oppCyclicDeg), 'ok') +
+      metricHtml(tUi(L, 'lblLimitT'), comp.limitT.toFixed(2)) +
+      metricHtml(tUi(L, 'lblDiff'), formatAngle(comp.isAtLimit ? comp.theoremErrDeg : comp.limitErrDeg));
+    fText = getAltFormulaText(comp);
+    syncSliderControl('rng-limitt', state.limitT, 'val-limitt', state.limitT.toFixed(2));
+    syncSliderControl('rng-rdeg', Math.round(state.rDeg), 'val-rdeg', formatAngle(state.rDeg, 0));
+    const btnR = document.getElementById('btn-side-r');
+    const btnL = document.getElementById('btn-side-l');
+    const btnPlay = document.getElementById('btn-play-limit');
+    if (btnR) btnR.classList.toggle('active', state.side === 'right');
+    if (btnL) btnL.classList.toggle('active', state.side === 'left');
+    if (btnPlay) btnPlay.textContent = limitPlaying ? tUi(L, 'btnPauseLimit') : tUi(L, 'btnPlayLimit');
+  }
+
+  grid.innerHTML = mHtml;
+  if (fHtml) form.innerHTML = fHtml;
+  else form.textContent = fText;
+}
+
+function renderControlsAndReadouts(comp) {
+  syncControlStructure(comp);
+  updateReadoutsAndValues(comp);
 }
 
 function markExplored() {
@@ -646,6 +778,11 @@ function drawCanvasOnly() {
     pulseTime: performance.now() / 1000,
   });
   renderReasonBar(lastComputed);
+}
+
+function drawLiveUpdate() {
+  drawCanvasOnly();
+  updateReadoutsAndValues(lastComputed);
 }
 
 function drawAll() {
@@ -695,7 +832,7 @@ function stopLimitAnim() {
 function toggleLimitAnim() {
   if (limitPlaying) {
     stopLimitAnim();
-    drawAll();
+    updateReadoutsAndValues(lastComputed);
     return;
   }
   state.side = 'right';
@@ -707,25 +844,16 @@ function toggleLimitAnim() {
   const tick = (now) => {
     if (!limitPlaying) return;
     const p = clamp((now - startT) / durMs, 0, 1);
-    // smooth ease-in-out
     const eased = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
     state.limitT = startVal + (1 - startVal) * eased;
-    drawCanvasOnly();
-    const rng = document.getElementById('rng-limitt');
-    if (rng) rng.value = String(state.limitT);
-    const lbl = document.getElementById('formula-card');
-    if (lbl && lastComputed) {
-      lbl.textContent = lastComputed.isAtLimit
-        ? (state.lang === 'en' ? `Tan-chord ∠ = ${formatAngle(lastComputed.tanChordDeg)} = Opp. inscribed ∠` : `切弦角 = ${formatAngle(lastComputed.tanChordDeg)} = 交錯圓周角`)
-        : `S → P (${lastComputed.limitT.toFixed(2)}): ∠EPQ = ∠SRQ = ${formatAngle(lastComputed.secantExtDeg)}`;
-    }
+    drawLiveUpdate();
     if (p < 1) limitRaf = requestAnimationFrame(tick);
     else {
       stopLimitAnim();
-      drawAll();
+      updateReadoutsAndValues(lastComputed);
     }
   };
-  renderControlsAndReadouts(lastComputed);
+  drawLiveUpdate();
   limitRaf = requestAnimationFrame(tick);
 }
 
@@ -794,8 +922,8 @@ canvas.addEventListener('pointermove', (e) => {
     else if (activeHandle === 'R') state.rDeg = ang;
   }
 
-  drawCanvasOnly();
-  renderControlsAndReadouts(lastComputed);
+  syncPresetChipsActive();
+  drawLiveUpdate();
 });
 
 const endDrag = (e) => {
@@ -977,9 +1105,13 @@ function renderQuizModal() {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'opt-btn';
-      if (srState.answered !== null && !state.teacherMode) {
-        if (oi === q.answer) b.classList.add('correct');
-        else if (oi === srState.answered) b.classList.add('wrong');
+      if (srState.answered !== null) {
+        if (state.teacherMode) {
+          if (oi === srState.answered) b.classList.add('selected');
+        } else {
+          if (oi === q.answer) b.classList.add('correct');
+          else if (oi === srState.answered) b.classList.add('wrong');
+        }
       }
       b.textContent = `${'ABCD'[oi]}. ${opt}`;
       b.onclick = () => {
@@ -1062,9 +1194,13 @@ function renderQuizModal() {
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'opt-btn';
-        if (chosen !== null && !state.teacherMode) {
-          if (oi === mc.answer) b.classList.add('correct');
-          else if (oi === chosen) b.classList.add('wrong');
+        if (chosen !== null) {
+          if (state.teacherMode) {
+            if (oi === chosen) b.classList.add('selected');
+          } else {
+            if (oi === mc.answer) b.classList.add('correct');
+            else if (oi === chosen) b.classList.add('wrong');
+          }
         }
         b.textContent = `${'ABCD'[oi]}. ${opt}`;
         b.onclick = () => {
@@ -1205,13 +1341,15 @@ function closeModalEl(id, restore = true) {
   const el = document.getElementById(id);
   if (!el || !el.classList.contains('open')) return;
   el.classList.remove('open');
-  if (restore) {
-    const kind = id === 'modal-cheatsheet' ? 'cheatsheet' : id === 'modal-quiz' ? 'quiz' : 'drawer';
-    const snap = stateStack.pop(kind);
-    if (snap) {
-      applySnapshot(snap);
-      drawAll();
-    }
+  if (id === 'modal-quiz') {
+    stopSpeedrunTimer();
+    srState.running = false;
+  }
+  const kind = id === 'modal-cheatsheet' ? 'cheatsheet' : id === 'modal-quiz' ? 'quiz' : 'drawer';
+  const snap = stateStack.pop(kind);
+  if (restore && snap) {
+    applySnapshot(snap);
+    drawAll();
   }
 }
 
@@ -1246,7 +1384,7 @@ document.getElementById('btn-lang').onclick = () => {
 };
 document.getElementById('btn-reset').onclick = () => {
   stopLimitAnim();
-  Object.assign(state, DEFAULT_PARAMS);
+  Object.assign(state, DEFAULT_PARAMS, SUB_DEFAULTS[state.sub] || {});
   state.activePreset = null;
   drawAll();
 };
@@ -1289,7 +1427,7 @@ window.__sim = {
   openQuiz: (on, tab) => openQuiz(Boolean(on), tab),
   openDrawer: (on, tab) => openDrawer(Boolean(on), tab),
   setTeacherMode: (on) => { state.teacherMode = Boolean(on); drawAll(); },
-  reset: () => { Object.assign(state, DEFAULT_PARAMS); state.activePreset = null; drawAll(); },
+  reset: () => { stopLimitAnim(); Object.assign(state, DEFAULT_PARAMS, SUB_DEFAULTS[state.sub] || {}); state.activePreset = null; drawAll(); },
   getState: () => ({ ...getSnapshot(), theme: state.theme, lang: state.lang, theatre: state.theatre, teacherMode: state.teacherMode }),
   getComputed: () => lastComputed,
   getMetrics: () => ({

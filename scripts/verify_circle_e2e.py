@@ -250,6 +250,241 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
         page.wait_for_timeout(80)
         page.keyboard.press("Escape")
 
+        # 3. All-Sliders Continuous Drag Suite (DOM identity + smooth span + live readout)
+        def drag_slider_check(slider_id: str, val_id: str, f0: float, f1: float, min_delta: float, label: str) -> tuple[float, float]:
+            page.wait_for_selector(f"#{slider_id}", timeout=5000)
+            info = page.evaluate(f"""() => {{
+                const el = document.getElementById({json.dumps(slider_id)});
+                el.scrollIntoView({{ block: 'center' }});
+                window.__sliderRef = el;
+                const r = el.getBoundingClientRect();
+                const vEl = document.getElementById({json.dumps(val_id)});
+                return {{
+                    left: r.left, top: r.top, width: r.width, height: r.height,
+                    val0: Number(el.value),
+                    txt0: vEl ? vEl.textContent : ''
+                }};
+            }}""")
+            y = info["top"] + info["height"] / 2
+            x0 = info["left"] + info["width"] * f0
+            x1 = info["left"] + info["width"] * f1
+            page.mouse.move(x0, y)
+            page.mouse.down()
+            page.mouse.move(x1, y, steps=10)
+            page.mouse.up()
+            page.wait_for_timeout(40)
+            after = page.evaluate(f"""() => {{
+                const el = document.getElementById({json.dumps(slider_id)});
+                const vEl = document.getElementById({json.dumps(val_id)});
+                return {{
+                    sameNode: window.__sliderRef === el,
+                    val1: Number(el.value),
+                    txt1: vEl ? vEl.textContent : ''
+                }};
+            }}""")
+            if not after["sameNode"]:
+                errors.append(f"{browser_name}/slider[{label}]: DOM node recreated during drag!")
+            delta = abs(after["val1"] - info["val0"])
+            if delta < min_delta:
+                errors.append(f"{browser_name}/slider[{label}]: drag delta too small ({info['val0']} -> {after['val1']}, min {min_delta})")
+            if after["txt1"] == info["txt0"]:
+                errors.append(f"{browser_name}/slider[{label}]: readout #{val_id} did not update ({after['txt1']})")
+            return info["val0"], after["val1"]
+
+        page.evaluate("() => { window.__sim.setLang('zh-HK'); window.__sim.setTheme('dark'); window.__sim.setTeacherMode(false); window.__sim.setTheatre(false); }")
+
+        # Station 0: perp off-centre + refX slider, equal unlock + span slider
+        page.evaluate("() => window.__sim.goTo(0, 'perp', { offCentre: false })")
+        page.click("#chk-offcentre")
+        if not page.evaluate("() => window.__sim.getState().offCentre"):
+            errors.append(f"{browser_name}: #chk-offcentre did not toggle ON")
+        drag_slider_check("rng-refx", "val-refx", 0.80, 0.20, 1.0, "perp:refx")
+
+        page.evaluate("() => window.__sim.goTo(0, 'equal', { lockEqual: true })")
+        page.click("#chk-lockeq")
+        if page.evaluate("() => window.__sim.getState().lockEqual"):
+            errors.append(f"{browser_name}: #chk-lockeq did not unlock")
+        drag_slider_check("rng-span", "val-span", 0.20, 0.85, 30.0, "equal:span")
+
+        # Station 1: centre cDeg, semi cDeg, same dDeg
+        page.evaluate("() => window.__sim.goTo(1, 'centre', { cDeg: 90 })")
+        drag_slider_check("rng-cdeg", "val-cdeg", 0.20, 0.80, 60.0, "centre:cdeg")
+        # Canvas handle drag keeps slider DOM intact & syncs slider value
+        page.evaluate("() => { window.__sliderRef = document.getElementById('rng-cdeg'); }")
+        c_before = page.evaluate("() => Number(document.getElementById('rng-cdeg').value)")
+        hd = page.evaluate("""() => {
+            const rect = document.getElementById('main-canvas').getBoundingClientRect();
+            const h = window.__sim.getMetrics().handles.find(x => x.id === 'C');
+            return { sx: rect.left + h.x, sy: rect.top + h.y, ex: rect.left + rect.width * 0.25, ey: rect.top + rect.height * 0.35 };
+        }""")
+        page.mouse.move(hd["sx"], hd["sy"])
+        page.mouse.down()
+        page.mouse.move(hd["ex"], hd["ey"], steps=6)
+        page.mouse.up()
+        c_sync = page.evaluate("() => ({ same: window.__sliderRef === document.getElementById('rng-cdeg'), v: Number(document.getElementById('rng-cdeg').value) })")
+        if not c_sync["same"] or abs(c_sync["v"] - c_before) < 5:
+            errors.append(f"{browser_name}: canvas drag failed slider sync {c_sync} (before {c_before})")
+
+        page.evaluate("() => window.__sim.goTo(1, 'semi', { cDeg: 90 })")
+        drag_slider_check("rng-cdeg", "val-cdeg", 0.20, 0.80, 60.0, "semi:cdeg")
+
+        page.evaluate("() => window.__sim.goTo(1, 'same', { dDeg: 52 })")
+        drag_slider_check("rng-ddeg", "val-ddeg", 0.18, 0.82, 60.0, "same:ddeg")
+
+        # Station 2: opp dDeg, opp trap bDeg, ext dDeg (verify A stays fixed!)
+        page.evaluate("() => window.__sim.goTo(2, 'opp', { trapOABC: false, dDeg: 52 })")
+        drag_slider_check("rng-ddeg", "val-ddeg", 0.18, 0.82, 60.0, "opp:ddeg")
+        page.click("#chk-oabc")
+        if not page.evaluate("() => window.__sim.getState().trapOABC"):
+            errors.append(f"{browser_name}: #chk-oabc did not toggle ON")
+        drag_slider_check("rng-bdeg", "val-bdeg", 0.20, 0.80, 60.0, "opp-trap:bdeg")
+
+        page.evaluate("() => window.__sim.goTo(2, 'ext', { aDeg: 132, bDeg: 220, cDeg: 324, dDeg: 42 })")
+        ext_a0 = page.evaluate("() => window.__sim.getComputed().aDeg")
+        drag_slider_check("rng-ddeg", "val-ddeg", 0.12, 0.30, 20.0, "ext:ddeg")
+        ext_after = page.evaluate("() => ({ a: window.__sim.getComputed().aDeg, d: window.__sim.getComputed().dDeg, vk: window.__sim.getComputed().vertexKeys })")
+        if abs(ext_after["a"] - ext_a0) > 0.5:
+            errors.append(f"{browser_name}: ext slider D moved vertex A ({ext_a0} -> {ext_after['a']})")
+
+        # Station 3: rad pDeg, kite distK, alt limitT + rDeg
+        page.evaluate("() => window.__sim.goTo(3, 'rad', { pDeg: 0 })")
+        drag_slider_check("rng-pdeg", "val-pdeg", 0.15, 0.85, 80.0, "rad:pdeg")
+
+        page.evaluate("() => window.__sim.goTo(3, 'kite', { kx: 9.435, ky: 0 })")
+        drag_slider_check("rng-distk", "val-distk", 0.20, 0.85, 1.5, "kite:distk")
+
+        page.evaluate("() => window.__sim.goTo(3, 'alt', { pDeg: 270, qDeg: 38, rDeg: 148, side: 'right', limitT: 1 })")
+        drag_slider_check("rng-limitt", "val-limitt", 0.90, 0.15, 0.35, "alt:limitt")
+        drag_slider_check("rng-rdeg", "val-rdeg", 0.20, 0.80, 60.0, "alt:rdeg")
+
+        # 4. All-Buttons Audit
+        # Side toggles & play/pause animation button
+        page.click("#btn-side-l")
+        if page.evaluate("() => window.__sim.getState().side") != "left":
+            errors.append(f"{browser_name}: #btn-side-l failed")
+        page.click("#btn-side-r")
+        if page.evaluate("() => window.__sim.getState().side") != "right":
+            errors.append(f"{browser_name}: #btn-side-r failed")
+        page.click("#btn-play-limit")
+        page.wait_for_function("() => window.__sim.getState().limitT > 0.02", timeout=3000)
+        t_run = page.evaluate("() => window.__sim.getState().limitT")
+        page.click("#btn-play-limit")  # pause
+        page.wait_for_timeout(120)
+        t_paused = page.evaluate("() => window.__sim.getState().limitT")
+        page.wait_for_timeout(150)
+        t_still = page.evaluate("() => window.__sim.getState().limitT")
+        if t_run <= 0.02 or abs(t_still - t_paused) > 0.01:
+            errors.append(f"{browser_name}: #btn-play-limit failed play/pause run={t_run} paused={t_paused} still={t_still}")
+
+        # Reset button restores canonical sub-mode default
+        page.evaluate("() => window.__sim.goTo(3, 'rad', { pDeg: 155 })")
+        page.click("#btn-reset")
+        if abs(page.evaluate("() => window.__sim.getState().pDeg") - 0) > 0.5:
+            errors.append(f"{browser_name}: #btn-reset on rad did not reset pDeg to 0")
+
+        # All 4 station dock buttons & all 11 sub-mode buttons
+        expected_subs = {0: ["perp", "equal"], 1: ["centre", "semi", "same"], 2: ["opp", "ext", "concyclic"], 3: ["rad", "kite", "alt"]}
+        for st_i in range(4):
+            page.locator("#station-dock .dock-btn").nth(st_i).click()
+            page.wait_for_timeout(30)
+            if page.evaluate("() => window.__sim.getState().station") != st_i:
+                errors.append(f"{browser_name}: dock btn {st_i} failed")
+            for sub_i, sub_name in enumerate(expected_subs[st_i]):
+                page.locator("#sub-row .sbtn").nth(sub_i).click()
+                page.wait_for_timeout(20)
+                if page.evaluate("() => window.__sim.getState().sub") != sub_name:
+                    errors.append(f"{browser_name}: sub btn {sub_name} failed")
+
+        # All 8 preset chips P1..P8
+        for p_i in range(8):
+            pid = f"P{p_i + 1}"
+            page.click(f"#preset-pills .pchip[data-preset='{pid}']")
+            page.wait_for_timeout(20)
+            if page.evaluate("() => window.__sim.getState().activePreset") != pid:
+                errors.append(f"{browser_name}: preset chip {pid} failed")
+
+        # Topbar buttons: theme, lang (check document.title!), theatre + exit, teacher
+        page.click("#btn-theme")
+        if page.evaluate("() => document.documentElement.dataset.theme") != "light":
+            errors.append(f"{browser_name}: #btn-theme did not toggle light")
+        page.click("#btn-theme")
+        page.click("#btn-lang")
+        en_title = page.evaluate("() => document.title")
+        if "Circle Universe" not in en_title:
+            errors.append(f"{browser_name}: #btn-lang did not update document.title ({en_title})")
+        page.click("#btn-lang")
+        page.click("#btn-theatre")
+        if page.evaluate("() => document.body.dataset.theatre") != "1":
+            errors.append(f"{browser_name}: #btn-theatre did not turn ON")
+        page.click("#btn-theatre-exit")
+        if page.evaluate("() => document.body.dataset.theatre") != "0":
+            errors.append(f"{browser_name}: #btn-theatre-exit did not turn OFF")
+
+        # Cheat Sheet tile jump & close
+        page.click("#btn-cheatsheet")
+        page.wait_for_timeout(60)
+        page.locator("#cs-grid .cs-tile").nth(8).click()  # Tile 9 -> alt
+        if page.evaluate("() => window.__sim.getState().sub") != "alt":
+            errors.append(f"{browser_name}: cheat-sheet tile 9 jump failed")
+
+        # Drawer all 4 tabs + trap jump + preset jump
+        page.click("#btn-notes")
+        for tab_i in range(4):
+            page.locator("#drawer-tabs .sbtn").nth(tab_i).click()
+            page.wait_for_timeout(20)
+        page.locator("#drawer-tabs .sbtn").nth(1).click()  # traps
+        page.locator("#drawer-body .tbtn").first.click()  # trap 1 -> OABC
+        if not page.evaluate("() => window.__sim.getState().trapOABC"):
+            errors.append(f"{browser_name}: drawer trap 1 jump failed")
+        page.click("#btn-notes")
+        page.locator("#drawer-tabs .sbtn").nth(2).click()  # presets
+        page.locator("#drawer-body .tbtn").first.click()  # P1
+        if page.evaluate("() => window.__sim.getState().activePreset") != "P1":
+            errors.append(f"{browser_name}: drawer preset jump failed")
+        page.click("#btn-notes")
+        page.click("#btn-close-drawer")
+
+        # Quiz modal: Teacher Mode .selected on MC & disabled LQ toggle, normal MC/LQ/Speedrun next+jump
+        page.click("#btn-teacher")
+        page.click("#btn-quiz")
+        page.locator("#quiz-tabs .sbtn").nth(1).click()  # MC
+        page.locator("#mc-opts-0 .opt-btn").first.click()
+        if not page.locator("#mc-opts-0 .opt-btn").first.evaluate("el => el.classList.contains('selected')"):
+            errors.append(f"{browser_name}: Teacher Mode MC selection missing .selected class")
+        page.locator("#quiz-tabs .sbtn").nth(2).click()  # LQ
+        if not page.locator("#lq-list .lq-item [data-toggle]").first.is_disabled():
+            errors.append(f"{browser_name}: Teacher Mode LQ reveal button should be disabled")
+        page.click("#btn-close-quiz")
+        page.click("#btn-teacher")  # OFF
+
+        page.click("#btn-quiz")
+        page.locator("#quiz-tabs .sbtn").nth(1).click()  # MC
+        page.click("#btn-mc-reset")
+        page.locator("#mc-opts-0 .opt-btn").nth(1).click()
+        if not page.locator("#mc-opts-0 .opt-btn").nth(1).evaluate("el => el.classList.contains('correct')"):
+            errors.append(f"{browser_name}: MC01 correct answer did not highlight green")
+        page.locator("#quiz-tabs .sbtn").nth(2).click()  # LQ
+        page.locator("#lq-list .lq-item [data-toggle]").first.click()
+        if page.locator("#lq-list .step-line").count() < 2:
+            errors.append(f"{browser_name}: LQ reveal steps failed")
+        page.locator("#lq-list .lq-item [data-toggle]").first.click()  # collapse
+        if page.locator("#lq-list .step-line").count() != 0:
+            errors.append(f"{browser_name}: LQ collapse steps failed")
+        page.locator("#quiz-tabs .sbtn").nth(0).click()  # speedrun
+        page.click("#btn-sr-start")
+        page.click("#sr-opts button:first-child")
+        page.click("#btn-sr-next")
+        page.click("#sr-opts button:first-child")
+        page.click("#btn-sr-jump")
+        if page.evaluate("() => document.getElementById('modal-quiz').classList.contains('open')"):
+            errors.append(f"{browser_name}: #btn-sr-jump did not close quiz modal")
+
+        # Stack leak check: switching modals must leave stackDepth === 0
+        page.click("#btn-cheatsheet")
+        page.click("#btn-close-cs")
+        if page.evaluate("() => window.__sim.getMetrics().stackDepth") != 0:
+            errors.append(f"{browser_name}: stateStack leaked non-zero depth")
+
         # Desktop -> Mobile resize path
         page.set_viewport_size({"width": 390, "height": 844})
         page.wait_for_timeout(120)
