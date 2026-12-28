@@ -1,0 +1,299 @@
+#!/usr/bin/env python3
+"""
+Layer 2 Cross-Browser Playwright E2E Verification (Chromium + WebKit)
+6 Required Viewports + reduced-motion + resize path + functional invariants + screenshot dump.
+Screenshots saved outside git repo into --shots-dir (default: /tmp/circle_e2e_shots).
+"""
+
+from __future__ import annotations
+
+import sys
+
+sys.dont_write_bytecode = True
+
+import argparse
+import http.server
+import json
+from pathlib import Path
+import socketserver
+import threading
+
+from playwright.sync_api import sync_playwright
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+VIEWPORTS = [
+    ("desktop_1440x900", 1440, 900, False),
+    ("embed_1180x740", 1180, 740, False),
+    ("tablet_768x1024", 768, 1024, False),
+    ("iphone_390x844", 390, 844, True),
+    ("squarespace_390x743", 390, 743, True),
+    ("landscape_844x390", 844, 390, True),
+]
+
+
+def start_server():
+    class Handler(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, directory=str(REPO_ROOT), **kwargs)
+
+        def log_message(self, format, *args):
+            pass
+
+    class Reusable(socketserver.TCPServer):
+        allow_reuse_address = True
+
+    httpd = Reusable(("127.0.0.1", 0), Handler)
+    port = httpd.server_address[1]
+    t = threading.Thread(target=httpd.serve_forever, daemon=True)
+    t.start()
+    return httpd, port
+
+
+def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: Path | None) -> dict:
+    launcher = getattr(playwright, browser_name)
+    browser = launcher.launch()
+    errors: list[str] = []
+    checks: list[dict] = []
+
+    try:
+        # 0. Verify flagship default is dark even if OS prefers light
+        def_ctx = browser.new_context(viewport={"width": 1440, "height": 900}, color_scheme="light")
+        def_page = def_ctx.new_page()
+        def_page.goto(f"{base_url}/", wait_until="domcontentloaded")
+        def_page.wait_for_function("() => window.__ready === true", timeout=15000)
+        def_theme = def_page.evaluate("() => document.documentElement.dataset.theme")
+        if def_theme != "dark":
+            errors.append(f"{browser_name}: default theme under prefers-color-scheme:light was {def_theme}, expected dark")
+        def_ctx.close()
+
+        # 1. Six required viewports
+        for vp_name, w, h, is_mobile in VIEWPORTS:
+            ctx = browser.new_context(
+                viewport={"width": w, "height": h},
+                device_scale_factor=2 if w == 390 else 1,
+                color_scheme="dark",
+            )
+            page = ctx.new_page()
+            console_errs: list[str] = []
+            page_errs: list[str] = []
+            failed_reqs: list[str] = []
+            page.on("console", lambda m, ce=console_errs: ce.append(m.text) if m.type == "error" else None)
+            page.on("pageerror", lambda e, pe=page_errs: pe.append(str(e)))
+            page.on("requestfailed", lambda r, fr=failed_reqs: fr.append(f"{r.url} ({r.failure})"))
+
+            page.goto(f"{base_url}/", wait_until="domcontentloaded")
+            page.wait_for_function("() => window.__ready === true", timeout=15000)
+            page.wait_for_timeout(120)
+
+            res = page.evaluate("""() => {
+                const m = window.__sim.getMetrics();
+                const overflow = document.documentElement.scrollWidth > window.innerWidth + 1;
+                const truncBtns = [];
+                document.querySelectorAll('button.tbtn, button.sbtn, button.dock-btn').forEach(b => {
+                    const st = getComputedStyle(b);
+                    if (st.display === 'none' || st.visibility === 'hidden') return;
+                    if (b.scrollWidth > b.clientWidth + 2) truncBtns.push(b.textContent.trim());
+                });
+                const cv = document.getElementById('main-canvas');
+                const rect = cv.getBoundingClientRect();
+                const hasShare = Boolean(document.querySelector('#btn-share, #share-modal'));
+                const rawHtml = document.documentElement.outerHTML;
+                const leak = /github\\.com|github\\.io|Tai-sura|UniplusMathsmap|MathVow|SM16|豆包/i.test(rawHtml);
+                return {
+                    theme: document.documentElement.dataset.theme,
+                    scrollW: document.documentElement.scrollWidth,
+                    innerW: window.innerWidth,
+                    overflow,
+                    aspectDiff: Math.abs(m.sx - m.sy),
+                    canvasW: Math.round(rect.width),
+                    canvasH: Math.round(rect.height),
+                    truncBtns,
+                    hasShare,
+                    leak,
+                };
+            }""")
+            if res["theme"] != "dark":
+                errors.append(f"{browser_name}/{vp_name}: expected dark theme, got {res['theme']}")
+            if console_errs or page_errs or failed_reqs:
+                errors.append(f"{browser_name}/{vp_name}: errors c={console_errs} p={page_errs} r={failed_reqs}")
+            if res["overflow"]:
+                errors.append(f"{browser_name}/{vp_name}: horizontal overflow {res['scrollW']} > {res['innerW']}")
+            if res["aspectDiff"] > 1e-6:
+                errors.append(f"{browser_name}/{vp_name}: aspect ratio mismatch {res['aspectDiff']}")
+            if res["canvasW"] < 200 or res["canvasH"] < 180:
+                errors.append(f"{browser_name}/{vp_name}: canvas too small {res['canvasW']}x{res['canvasH']}")
+            if res["truncBtns"]:
+                errors.append(f"{browser_name}/{vp_name}: truncated buttons {res['truncBtns']}")
+            if res["hasShare"] or res["leak"]:
+                errors.append(f"{browser_name}/{vp_name}: IP/UI leak hasShare={res['hasShare']} leak={res['leak']}")
+
+            # Test Theatre mode clear canvas on portrait mobile & wide desktop
+            if vp_name in ("desktop_1440x900", "iphone_390x844"):
+                page.evaluate("() => window.__sim.setTheatre(true)")
+                page.wait_for_timeout(120)
+                ratio = page.evaluate("""() => {
+                    const r = document.getElementById('main-canvas').getBoundingClientRect();
+                    return (r.width * r.height) / (window.innerWidth * window.innerHeight);
+                }""")
+                if ratio < 0.68:
+                    errors.append(f"{browser_name}/{vp_name}: Theatre canvas ratio {ratio:.3f} < 0.68")
+                if shots_dir and browser_name == "chromium" and vp_name == "iphone_390x844":
+                    page.screenshot(path=str(shots_dir / "iphone_390x844_theatre_dark.png"), full_page=False)
+                page.evaluate("() => window.__sim.setTheatre(false)")
+                page.wait_for_timeout(80)
+
+            if shots_dir and browser_name == "chromium" and vp_name in ("desktop_1440x900", "iphone_390x844", "squarespace_390x743", "tablet_768x1024", "landscape_844x390"):
+                page.screenshot(path=str(shots_dir / f"{vp_name}_dark.png"), full_page=False)
+
+            if shots_dir and browser_name == "chromium" and vp_name in ("desktop_1440x900", "iphone_390x844"):
+                page.evaluate("() => window.__sim.setTheme('light')")
+                page.wait_for_timeout(100)
+                page.screenshot(path=str(shots_dir / f"{vp_name}_light.png"), full_page=False)
+
+            checks.append({"vp": vp_name, "overflow": res["overflow"], "aspectDiff": res["aspectDiff"], "canvas": f"{res['canvasW']}x{res['canvasH']}"})
+            ctx.close()
+
+        # 2. Functional interaction & state checks (Chromium full + WebKit sanity)
+        ctx = browser.new_context(viewport={"width": 1440, "height": 900}, reduced_motion="reduce", color_scheme="dark")
+        page = ctx.new_page()
+        page.goto(f"{base_url}/", wait_until="domcontentloaded")
+        page.wait_for_function("() => window.__ready === true", timeout=15000)
+
+        # Equal aspect across all 11 sub-modes
+        for st_i, subs in [(0, ["perp", "equal"]), (1, ["centre", "semi", "same"]), (2, ["opp", "ext", "concyclic"]), (3, ["rad", "kite", "alt"])]:
+            for sb in subs:
+                page.evaluate("([st, sub]) => window.__sim.goTo(st, sub)", [st_i, sb])
+                m = page.evaluate("() => window.__sim.getMetrics()")
+                if abs(m["sx"] - m["sy"]) > 1e-6:
+                    errors.append(f"{browser_name}: aspect mismatch on station {st_i}/{sb}")
+
+        # Language & Theme toggle preserve dragged angle
+        page.evaluate("() => window.__sim.goTo(1, 'centre', { cDeg: 270 })")
+        page.evaluate("() => window.__sim.setLang('en')")
+        page.evaluate("() => window.__sim.setTheme('light')")
+        st = page.evaluate("() => ({ lang: document.documentElement.lang, theme: document.documentElement.dataset.theme, cDeg: window.__sim.getState().cDeg, comp: window.__sim.getComputed() })")
+        if st["lang"] != "en" or st["theme"] != "light" or abs(st["cDeg"] - 270) > 0.5 or not st["comp"]["isReflex"]:
+            errors.append(f"{browser_name}: lang/theme state preservation failed: {st}")
+
+        if shots_dir and browser_name == "chromium":
+            page.screenshot(path=str(shots_dir / "desktop_light_reflex.png"))
+
+        # Pointer drag on canvas changes angle
+        page.evaluate("() => { window.__sim.setTheme('dark'); window.__sim.setLang('zh-HK'); window.__sim.goTo(1, 'centre', { cDeg: 102 }); }")
+        page.wait_for_timeout(80)
+        drag_info = page.evaluate("""() => {
+            const cv = document.getElementById('main-canvas');
+            const rect = cv.getBoundingClientRect();
+            const h = window.__sim.getMetrics().handles.find(x => x.id === 'C');
+            return { sx: rect.left + h.x, sy: rect.top + h.y, ex: rect.left + rect.width * 0.68, ey: rect.top + rect.height * 0.30 };
+        }""")
+        page.mouse.move(drag_info["sx"], drag_info["sy"])
+        page.mouse.down()
+        page.mouse.move(drag_info["ex"], drag_info["ey"], steps=5)
+        page.mouse.up()
+        new_c = page.evaluate("() => window.__sim.getState().cDeg")
+        if abs(new_c - 102) < 5:
+            errors.append(f"{browser_name}: canvas pointer drag did not move C (still {new_c})")
+
+        # OABC Trap verification
+        page.evaluate("() => window.__sim.applyPreset('P3')")
+        oabc = page.evaluate("() => window.__sim.getComputed()")
+        if oabc["isCyclic"] is not False or abs(oabc["interiorAOC"] - 140) > 0.5:
+            errors.append(f"{browser_name}: OABC trap invariant failed: {oabc}")
+        if shots_dir and browser_name == "chromium":
+            page.screenshot(path=str(shots_dir / "desktop_oabc_trap.png"))
+
+        # Concyclic converse snap check
+        page.evaluate("() => window.__sim.goTo(2, 'concyclic', { dx: 4.5, dy: 4.9 })")
+        before_cc = page.evaluate("() => window.__sim.getComputed().isConcyclic")
+        page.click("#btn-snap-circle")
+        after_cc = page.evaluate("() => window.__sim.getComputed().isConcyclic")
+        if before_cc is not False or after_cc is not True:
+            errors.append(f"{browser_name}: concyclic snap failed before={before_cc} after={after_cc}")
+
+        # Alt-segment limit proof check
+        page.evaluate("() => window.__sim.goTo(3, 'alt', { pDeg: 270, qDeg: 38, rDeg: 148, side: 'right', limitT: 0.2 })")
+        lim0 = page.evaluate("() => window.__sim.getComputed()")
+        if lim0["limitErrDeg"] > 0.05:
+            errors.append(f"{browser_name}: alt-seg limit t=0.2 err={lim0['limitErrDeg']}")
+        if shots_dir and browser_name == "chromium":
+            page.screenshot(path=str(shots_dir / "desktop_alt_limit.png"))
+        page.evaluate("() => window.__film.setLimitT(1)")
+        lim1 = page.evaluate("() => window.__sim.getComputed()")
+        if abs(lim1["tanChordDeg"] - 64) > 0.05 or abs(lim1["altInscribedDeg"] - 64) > 0.05:
+            errors.append(f"{browser_name}: alt-seg t=1 mismatch: {lim1}")
+
+        # 3x3 Cheat Sheet + SessionStateStack Esc restore
+        page.evaluate("() => window.__sim.goTo(0, 'perp', { chordA: 195 })")
+        page.evaluate("() => window.__sim.openCheatSheet(true)")
+        page.wait_for_timeout(120)
+        cs_count = page.evaluate("() => document.querySelectorAll('#cs-grid .cs-tile canvas').length")
+        if cs_count != 9:
+            errors.append(f"{browser_name}: expected 9 cheat-sheet canvases, got {cs_count}")
+        if shots_dir and browser_name == "chromium":
+            page.screenshot(path=str(shots_dir / "desktop_cheatsheet_modal.png"))
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(80)
+        restored = page.evaluate("() => window.__sim.getState()")
+        if restored["station"] != 0 or restored["sub"] != "perp" or abs(restored["chordA"] - 195) > 0.5:
+            errors.append(f"{browser_name}: Escape did not restore state: {restored}")
+
+        # 60s Challenge & Teacher Mode check
+        page.evaluate("() => window.__sim.openQuiz(true, 'speedrun')")
+        page.wait_for_timeout(80)
+        page.click("#btn-sr-start")
+        page.wait_for_timeout(100)
+        if shots_dir and browser_name == "chromium":
+            page.screenshot(path=str(shots_dir / "desktop_speedrun_modal.png"))
+        page.click("#sr-opts button:first-child")
+        page.wait_for_timeout(80)
+        page.keyboard.press("Escape")
+
+        # Desktop -> Mobile resize path
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.wait_for_timeout(120)
+        resize_ov = page.evaluate("() => document.documentElement.scrollWidth > window.innerWidth + 1")
+        if resize_ov:
+            errors.append(f"{browser_name}: overflow after resize to 390x844")
+
+        # Deep-link allowlist ignores unknown keys & unsafe payloads
+        page.goto(f"{base_url}/?station=3&sub=alt&theme=light&lang=en&unknown=evil&limitT=0.35", wait_until="domcontentloaded")
+        page.wait_for_function("() => window.__ready === true", timeout=15000)
+        dl = page.evaluate("() => window.__sim.getState()")
+        if dl["station"] != 3 or dl["sub"] != "alt" or dl["theme"] != "light" or dl["lang"] != "en" or abs(dl["limitT"] - 0.35) > 0.01:
+            errors.append(f"{browser_name}: deep link allowlist check failed: {dl}")
+
+        ctx.close()
+    finally:
+        browser.close()
+
+    return {"browser": browser_name, "ok": len(errors) == 0, "viewports": checks, "errors": errors}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--shots-dir", default="", help="Optional outside-repo screenshot directory")
+    args = parser.parse_args()
+    shots_dir = Path(args.shots_dir) if args.shots_dir else None
+    if shots_dir:
+        shots_dir.mkdir(parents=True, exist_ok=True)
+
+    httpd, port = start_server()
+    base_url = f"http://127.0.0.1:{port}"
+    results = []
+    try:
+        with sync_playwright() as p:
+            for bname in ("chromium", "webkit"):
+                results.append(run_browser_suite(p, bname, base_url, shots_dir))
+    finally:
+        httpd.shutdown()
+
+    ok = all(r["ok"] for r in results)
+    print(json.dumps({"ok": ok, "results": results}, ensure_ascii=False, indent=2))
+    if not ok:
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

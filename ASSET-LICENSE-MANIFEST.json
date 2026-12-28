@@ -1,0 +1,64 @@
+{
+  "schemaVersion": "1.0",
+  "project": "UniplusCircleProperties",
+  "displayName": "Uni+ 圓形宇宙｜HKDSE 圓的基本性質互動實驗室",
+  "generatedAt": "2026-12-28",
+  "assets": [
+    {
+      "path": "assets/fonts/caveat.woff2",
+      "kind": "font",
+      "source": "Google Fonts Caveat (self-hosted WOFF2)",
+      "license": "SIL Open Font License 1.1",
+      "commercialSafe": true
+    },
+    {
+      "path": "assets/logo/Uniplus_Edu_Logo_transparent.png",
+      "kind": "brand-logo",
+      "source": "Uni+ Education 薈進教育 (official brand asset)",
+      "license": "Proprietary — Uni+ Education",
+      "commercialSafe": true
+    },
+    {
+      "path": "assets/mascot/darwin_idle.webp",
+      "kind": "mascot-sprite",
+      "source": "Uni+ Education internal mascot set",
+      "license": "Proprietary — Uni+ Education",
+      "commercialSafe": true
+    },
+    {
+      "path": "assets/mascot/darwin_fly.webp",
+      "kind": "mascot-sprite",
+      "source": "Uni+ Education internal mascot set",
+      "license": "Proprietary — Uni+ Education",
+      "commercialSafe": true
+    },
+    {
+      "path": "assets/mascot/darwin_happy.webp",
+      "kind": "mascot-sprite",
+      "source": "Uni+ Education internal mascot set",
+      "license": "Proprietary — Uni+ Education",
+      "commercialSafe": true
+    },
+    {
+      "path": "assets/mascot/darwin_think.webp",
+      "kind": "mascot-sprite",
+      "source": "Uni+ Education internal mascot set",
+      "license": "Proprietary — Uni+ Education",
+      "commercialSafe": true
+    },
+    {
+      "path": "assets/mascot/darwin_victory.webp",
+      "kind": "mascot-sprite",
+      "source": "Uni+ Education internal mascot set",
+      "license": "Proprietary — Uni+ Education",
+      "commercialSafe": true
+    },
+    {
+      "path": "assets/mascot/darwin_warn.webp",
+      "kind": "mascot-sprite",
+      "source": "Uni+ Education internal mascot set",
+      "license": "Proprietary — Uni+ Education",
+      "commercialSafe": true
+    }
+  ]
+}
