@@ -58,11 +58,38 @@ const bannedPatterns = [
   { name: 'external-cdn', re: /https?:\/\/(cdn\.|unpkg\.com|cdnjs\.cloudflare|fonts\.googleapis|fonts\.gstatic)/i },
 ];
 const runtimeFiles = ['index.html', ...srcFiles.map((f) => path.join('src', f))];
+if (fs.existsSync(path.join(ROOT, 'voice-review.html'))) runtimeFiles.push('voice-review.html');
 for (const rel of runtimeFiles) {
   const content = fs.readFileSync(path.join(ROOT, rel), 'utf8');
   for (const bp of bannedPatterns) {
     if (bp.re.test(content)) fail(`Rule 31 / Safety leak (${bp.name}) in ${rel}`);
   }
+}
+
+// 5b. Validate guided tour timeline & audio manifest
+const { TOUR_BEATS, STATION_COUNT } = await import(pathToFileURL(path.join(ROOT, 'src', 'storyTour.js')).href);
+const validSubs = new Set(['perp', 'equal', 'centre', 'semi', 'same', 'opp', 'ext', 'concyclic', 'rad', 'kite', 'alt']);
+if (STATION_COUNT !== 4) fail(`Expected 4 tour stations, got ${STATION_COUNT}`);
+if (!Array.isArray(TOUR_BEATS) || TOUR_BEATS.length !== 16) fail(`Expected 16 tour beats, got ${TOUR_BEATS?.length}`);
+for (const b of TOUR_BEATS || []) {
+  if (!b.id || b.station < 0 || b.station > 3 || !validSubs.has(b.sub)) fail(`Invalid tour beat ${b.id}`);
+  if (!b.subText?.zh || !b.subText?.en) fail(`Missing bilingual subtitle in beat ${b.id}`);
+}
+
+const audioManifestPath = path.join(ROOT, 'audio', 'manifest.json');
+let audioTracksCount = 0;
+if (fs.existsSync(audioManifestPath)) {
+  const am = JSON.parse(fs.readFileSync(audioManifestPath, 'utf8'));
+  audioTracksCount = Array.isArray(am.tracks) ? am.tracks.length : 0;
+  if (audioTracksCount !== 8) fail(`Expected 8 audio tracks in audio/manifest.json, got ${audioTracksCount}`);
+  for (const tr of am.tracks || []) {
+    if (!fs.existsSync(path.join(ROOT, tr.outFile))) fail(`Missing MP3 file: ${tr.outFile}`);
+    if (tr.lufs < -21.2 || tr.lufs > -19.8) fail(`Audio LUFS out of range for ${tr.id}: ${tr.lufs}`);
+    if (tr.peakDbfs > -1.5) fail(`Audio peak too hot for ${tr.id}: ${tr.peakDbfs}`);
+    if (!Array.isArray(tr.cuesTiming) || tr.cuesTiming.length !== 4) fail(`Expected 4 cuesTiming in ${tr.id}`);
+  }
+} else {
+  fail('Missing audio/manifest.json');
 }
 
 // 6. Bilingual curriculum completeness
@@ -117,6 +144,8 @@ const summary = {
   i18nKeysZh: zhKeys.size,
   i18nKeysEn: enKeys.size,
   tUiCallsChecked,
+  tourBeats: TOUR_BEATS.length,
+  audioTracks: audioTracksCount,
   theorems: THEOREMS_9.length,
   presets: PRESETS_P1_P8.length,
   stationNotes: STATION_NOTES.length,

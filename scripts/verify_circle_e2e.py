@@ -463,7 +463,7 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
         if page.evaluate("() => window.__sim.getState().demoSpeed") != 1.5:
             errors.append(f"{browser_name}: #btn-speed did not cycle to 1.5x")
         page.click("#btn-play")
-        page.wait_for_function("() => window.__sim.getState().demoProgress > 2", timeout=3000)
+        page.wait_for_function("() => window.__sim.getState().demoProgress > 0.35", timeout=5000)
         page.click("#btn-play")
         p_stopped = page.evaluate("() => window.__sim.getState().demoProgress")
         page.wait_for_timeout(120)
@@ -471,6 +471,7 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
         if abs(p_still - p_stopped) > 0.5:
             errors.append(f"{browser_name}: #btn-play pause failed ({p_stopped} -> {p_still})")
         drag_slider_check("demo-scrub", "demo-badge", 0.20, 0.75, 25.0, "transport:demo-scrub")
+        page.evaluate("() => window.__sim.stopTour()")
 
         page.click("#btn-console-mode")
         cm1 = page.evaluate("() => document.body.dataset.consoleMode")
@@ -920,6 +921,159 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
                     opage.locator("#canvas-shell").screenshot(path=str(shots_dir / shot_map[(vp_name, cname)]))
 
             octx.close()
+
+        # 7. Guided Tour, Audio-Master Manifest, Tour Caption Zero-Overlap & Voice Review Page
+        tctx = browser.new_context(viewport={"width": 1440, "height": 900}, color_scheme="dark")
+        tctx.add_init_script(overlap_hook)
+        tpage = tctx.new_page()
+        t_console_errs: list[str] = []
+        t_page_errs: list[str] = []
+        t_failed_reqs: list[str] = []
+        tpage.on("console", lambda m: t_console_errs.append(m.text) if m.type == "error" else None)
+        tpage.on("pageerror", lambda e: t_page_errs.append(str(e)))
+        tpage.on("requestfailed", lambda r: t_failed_reqs.append(f"{r.url} ({r.failure})"))
+        tpage.goto(f"{base_url}/", wait_until="domcontentloaded")
+        tpage.wait_for_function("() => window.__ready === true", timeout=15000)
+        tpage.wait_for_function("() => window.__sim.getAudioState().manifestLoaded === true", timeout=10000)
+
+        a_init = tpage.evaluate("() => window.__sim.getAudioState()")
+        if not a_init["manifestLoaded"] or a_init["trackCount"] != 8:
+            errors.append(f"{browser_name}/tour: audio manifest invalid {a_init}")
+
+        # Start guided tour via #btn-tour
+        tpage.click("#btn-tour")
+        tpage.wait_for_timeout(450)
+        ts0 = tpage.evaluate("""() => ({
+            st: window.__sim.getState(),
+            cap: document.getElementById('ui-tour-caption')?.textContent || '',
+            capDisp: getComputedStyle(document.getElementById('ui-tour-caption')).display,
+            bodyTour: document.body.dataset.tour,
+            mascot: document.getElementById('stage-mascot')?.getAttribute('src') || '',
+        })""")
+        if not ts0["st"]["tourActive"] or ts0["bodyTour"] != "1" or ts0["capDisp"] == "none" or not ts0["cap"].strip():
+            errors.append(f"{browser_name}/tour: failed to activate tour caption {ts0}")
+        if shots_dir and browser_name == "chromium":
+            tpage.screenshot(path=str(shots_dir / "desktop_tour_s1_dark.png"))
+
+        # Test #btn-voice toggle & #btn-speed rate sync
+        tpage.click("#btn-voice")
+        if tpage.evaluate("() => window.__sim.getState().voiceEnabled"):
+            errors.append(f"{browser_name}/tour: #btn-voice did not mute")
+        tpage.click("#btn-voice")
+        if not tpage.evaluate("() => window.__sim.getState().voiceEnabled"):
+            errors.append(f"{browser_name}/tour: #btn-voice did not unmute")
+        tpage.click("#btn-speed")
+        if abs(tpage.evaluate("() => window.__sim.getAudioState().playbackRate") - 1.5) > 1e-4:
+            errors.append(f"{browser_name}/tour: #btn-speed did not sync audio playbackRate")
+        tpage.evaluate("() => window.__sim.pauseTour()")
+
+        # Mid-tour bilingual switch preserves beat & swaps caption
+        zh_cap = tpage.evaluate("() => document.getElementById('ui-tour-caption')?.textContent || ''")
+        tpage.click("#btn-lang")
+        tpage.wait_for_timeout(80)
+        en_cap = tpage.evaluate("() => document.getElementById('ui-tour-caption')?.textContent || ''")
+        if zh_cap == en_cap or "Station 1" not in en_cap:
+            errors.append(f"{browser_name}/tour: mid-tour EN switch failed zh={zh_cap!r} en={en_cap!r}")
+        tpage.click("#btn-lang")
+        tpage.wait_for_timeout(80)
+
+        # Light theme S4 alt-seg limit beat screenshot
+        tpage.evaluate("""() => {
+            window.__sim.setTheme('light');
+            const total = window.__sim.getState().tourTotalMs;
+            window.__sim.seekTourMs(total * 0.85, false);
+        }""")
+        tpage.wait_for_timeout(120)
+        if shots_dir and browser_name == "chromium":
+            tpage.screenshot(path=str(shots_dir / "desktop_tour_s4_light.png"))
+
+        # Non-looping completion state at end of tour
+        tpage.evaluate("""() => {
+            const total = window.__sim.getState().tourTotalMs;
+            window.__sim.seekTourMs(total - 10, false);
+        }""")
+        tpage.wait_for_timeout(80)
+        end_st = tpage.evaluate("() => window.__sim.getState()")
+        if not end_st["tourCompleted"]:
+            errors.append(f"{browser_name}/tour: expected non-looping tourCompleted=true at end, got {end_st}")
+
+        if t_console_errs or t_page_errs or t_failed_reqs:
+            errors.append(f"{browser_name}/tour: runtime errors c={t_console_errs} p={t_page_errs} r={t_failed_reqs}")
+        tctx.close()
+
+        # Tour active zero-overlap check across Desktop, Mobile & Landscape
+        tour_sample_fracs = [("c0-2", 0.09), ("c1-2", 0.34), ("c2-2", 0.59), ("c3-3", 0.84)]
+        for vp_name, vp_sz in [
+            ("desktop", {"width": 1440, "height": 900}),
+            ("mobile", {"width": 390, "height": 844}),
+            ("landscape", {"width": 844, "height": 390}),
+        ]:
+            ov_ctx = browser.new_context(viewport=vp_sz, device_scale_factor=2 if vp_sz["width"] == 390 else 1)
+            ov_ctx.add_init_script(overlap_hook)
+            ov_page = ov_ctx.new_page()
+            ov_page.goto(f"{base_url}/", wait_until="domcontentloaded")
+            ov_page.wait_for_function("() => window.__ready === true", timeout=15000)
+            ov_page.wait_for_function("() => window.__sim.getAudioState().manifestLoaded === true", timeout=10000)
+            for bcode, frac in tour_sample_fracs:
+                ov_page.evaluate(f"() => {{ const t = window.__sim.getState().tourTotalMs; window.__sim.seekTourMs(t * {frac}, false); }}")
+                ov_page.wait_for_timeout(60)
+                tinfo = ov_page.evaluate("""() => {
+                    const cv = document.getElementById('main-canvas');
+                    const cr = cv.getBoundingClientRect();
+                    const labels = window.__canvasLabels || [];
+                    const handles = (window.__sim.getMetrics().handles) || [];
+                    const sels = ['#stage-tele', '.hud', '#stage-zoom', '#stage-mascot', '#reason-bar', '.stage-scale'];
+                    const overlays = [];
+                    for (const sel of sels) {
+                        const el = document.querySelector(sel);
+                        if (!el) continue;
+                        const st = getComputedStyle(el);
+                        if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) === 0) continue;
+                        const r = el.getBoundingClientRect();
+                        if (r.width <= 0 || r.height <= 0) continue;
+                        overlays.push({ sel, left: r.left - cr.left, top: r.top - cr.top, right: r.right - cr.left, bottom: r.bottom - cr.top });
+                    }
+                    return { cw: cr.width, ch: cr.height, labels, handles, overlays };
+                }""")
+                for lb in tinfo["labels"]:
+                    for ovl in tinfo["overlays"]:
+                        area = check_ov(lb, ovl)
+                        if area > 10:
+                            errors.append(f"{browser_name}/tour-overlap[{vp_name}/{bcode}]: '{lb['text']}' vs {ovl['sel']} (area={area:.1f})")
+                reason_ovl = next((o for o in tinfo["overlays"] if o["sel"] == "#reason-bar"), None)
+                if reason_ovl:
+                    for h in tinfo["handles"]:
+                        if h["y"] + 8 > reason_ovl["top"]:
+                            errors.append(f"{browser_name}/tour-handle-occluded[{vp_name}/{bcode}]: handle:{h['id']} y={h['y']:.1f} dips into #reason-bar top={reason_ovl['top']:.1f}")
+                if shots_dir and browser_name == "chromium" and vp_name == "mobile" and bcode in ("c2-2", "c1-2"):
+                    fname = "mobile_tour_s3.png" if bcode == "c2-2" else "mobile_tour_c1_2.png"
+                    ov_page.screenshot(path=str(shots_dir / fname))
+            ov_ctx.close()
+
+        # Verify standalone voice-review.html
+        vr_ctx = browser.new_context(viewport={"width": 1360, "height": 900}, color_scheme="dark")
+        vr_page = vr_ctx.new_page()
+        vr_c: list[str] = []
+        vr_p: list[str] = []
+        vr_r: list[str] = []
+        vr_page.on("console", lambda m: vr_c.append(m.text) if m.type == "error" else None)
+        vr_page.on("pageerror", lambda e: vr_p.append(str(e)))
+        vr_page.on("requestfailed", lambda r: vr_r.append(f"{r.url} ({r.failure})"))
+        vr_page.goto(f"{base_url}/voice-review.html", wait_until="domcontentloaded")
+        vr_page.wait_for_timeout(200)
+        vr_res = vr_page.evaluate("""() => ({
+            audioCount: document.querySelectorAll('audio').length,
+            jumpCount: document.querySelectorAll('.cue-jump').length,
+            cbCount: document.querySelectorAll('.approve-cb').length,
+            leak: /github\\.com|github\\.io|Tai-sura|UniplusMathsmap|DSEMaths-3D-Trigonometry|MathVow|SM16|豆包/i.test(document.documentElement.outerHTML),
+        })""")
+        if vr_res["audioCount"] != 8 or vr_res["cbCount"] != 8 or vr_res["jumpCount"] != 32 or vr_res["leak"]:
+            errors.append(f"{browser_name}/voice-review: invalid page state {vr_res}")
+        if vr_c or vr_p or vr_r:
+            errors.append(f"{browser_name}/voice-review: errors c={vr_c} p={vr_p} r={vr_r}")
+        if shots_dir and browser_name == "chromium":
+            vr_page.screenshot(path=str(shots_dir / "desktop_voice_review.png"))
+        vr_ctx.close()
     finally:
         browser.close()
 

@@ -669,6 +669,96 @@ body[data-teacher="1"] .teacher-banner { display: block; }
   color: var(--gold); background: var(--gold-bg); border-color: var(--gold-line);
 }
 .reason-zh { font-family: var(--ui); font-size: 12.2px; font-weight: 700; color: var(--ink); text-shadow: none; }
+.reason-meta-row {
+  display: flex; align-items: center; justify-content: center; gap: 7px; flex-wrap: wrap;
+}
+.tour-caption-line {
+  display: none;
+  width: 100%;
+  font-family: var(--ui);
+  font-size: clamp(12.2px, 1.15vw, 13.8px);
+  font-weight: 600;
+  line-height: 1.38;
+  color: #fff6e6;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, .85);
+}
+:root[data-theme="light"] .tour-caption-line {
+  color: var(--cream);
+  text-shadow: none;
+}
+body[data-tour="1"] .subtitle {
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 14px 6px;
+  max-width: min(74%, 780px);
+}
+body[data-tour="1"] .tour-caption-line {
+  display: block;
+}
+mark.tour-kw {
+  background: rgba(255, 213, 138, 0.22);
+  color: #ffe3a8;
+  border-radius: 4px;
+  padding: 0 3px;
+  font-weight: 800;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+:root[data-theme="light"] mark.tour-kw {
+  background: rgba(180, 83, 9, 0.14);
+  color: #92400E;
+}
+.ico-btn.tour-play-cta {
+  border-color: rgba(255, 213, 138, 0.62);
+  background: linear-gradient(180deg, #3c2b12 0%, #24190a 100%);
+  color: #ffe3a8;
+}
+.ico-btn.tour-play-cta.on {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: #160f06;
+  box-shadow: 0 0 14px rgba(255, 213, 138, 0.35);
+}
+:root[data-theme="light"] .ico-btn.tour-play-cta {
+  background: var(--gold-bg);
+  border-color: var(--gold-line);
+  color: var(--gold);
+}
+:root[data-theme="light"] .ico-btn.tour-play-cta.on {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: #FFFFFF;
+}
+.pbtn.voice-btn {
+  padding: 0 9px;
+  color: #a9987e;
+}
+.pbtn.voice-btn.voice-on {
+  border-color: rgba(140, 226, 176, 0.56);
+  background: rgba(140, 226, 176, 0.14);
+  color: var(--mint);
+}
+:root[data-theme="light"] .pbtn.voice-btn.voice-on {
+  border-color: var(--ok-bd);
+  background: var(--ok-bg);
+  color: var(--ok-ink);
+}
+.audio-status {
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: 10.8px; font-weight: 700;
+  padding: 3px 8px; border-radius: 999px;
+  border: 1px solid var(--gold-line);
+  background: rgba(49, 36, 18, 0.92);
+  color: var(--gold);
+  cursor: pointer; white-space: nowrap; flex: 0 0 auto;
+}
+.audio-status[hidden] { display: none; }
+.audio-status.err {
+  border-color: var(--danger-bd); background: var(--danger-bg); color: var(--danger-ink);
+}
+:root[data-theme="light"] .audio-status {
+  background: var(--gold-bg); color: var(--gold);
+}
 
 /* Stage Bottom Gold Film Progress Line */
 .film-progress {
@@ -1145,7 +1235,7 @@ body:not(.theatre-mode)[data-console-mode="hidden"] .bar { border-top: 0; border
   .brand h1 { font-size: 16px; }
   .top-logo { height: 20px; }
   .top-tools { width: 100%; gap: 4px; justify-content: space-between; }
-  .top-actions { flex: 3 1 0; gap: 4px; }
+  .top-actions { flex: 4 1 0; gap: 4px; }
   .util-actions { flex: 3 1 0; gap: 4px; padding-left: 4px; border-left: 1px solid var(--line); }
   .mobile-only-chip { display: inline-flex; }
   .ico-btn {
@@ -1168,6 +1258,12 @@ body:not(.theatre-mode)[data-console-mode="hidden"] .bar { border-top: 0; border
   .subtitle {
     left: 8px; right: 8px; bottom: 8px; max-width: calc(100% - 16px);
     padding: 4px 10px; gap: 4px 6px; font-size: 12px;
+  }
+  body[data-tour="1"] .subtitle {
+    padding: 5px 9px 4px; gap: 2px; max-width: calc(100% - 14px);
+  }
+  .tour-caption-line {
+    font-size: 11px; line-height: 1.28;
   }
   .subtitle em.sub-key { font-size: 10.5px; padding: 0 5px; }
   .reason-zh { font-size: 10.8px; }
@@ -1217,6 +1313,9 @@ body:not(.theatre-mode)[data-console-mode="hidden"] .bar { border-top: 0; border
   body:not(.theatre-mode) .ico-btn { flex: 0 0 38px; width: 38px; height: 38px; min-width: 38px; min-height: 38px; flex-direction: row; padding: 0; }
   body:not(.theatre-mode) .ico-lbl { display: none; }
   body:not(.theatre-mode) .stage { aspect-ratio: auto; height: 58dvh; max-height: 226px; }
+  body[data-tour="1"] .subtitle { padding: 3px 8px; gap: 1px; bottom: 5px; }
+  body[data-tour="1"] .tour-caption-line { font-size: 10.2px; line-height: 1.22; }
+  body[data-tour="1"] .reason-meta-row { display: none; }
   body:not(.theatre-mode) #transport-bar { order: -1; border-top: 0; border-bottom: 1px solid var(--line); border-radius: 12px 12px 0 0; }
   body:not(.theatre-mode) .bar { flex-wrap: nowrap; padding: 2px var(--wa-safe) 2px 6px; }
   body:not(.theatre-mode) .loop-wrap { flex: 1 1 auto; }
@@ -1278,7 +1377,7 @@ body.theatre-mode #demo-badge, body[data-theatre="1"] #demo-badge { display: non
 }
 </style>
 </head>
-<body data-console-mode="full" data-theatre="0" data-teacher="0">
+<body data-console-mode="full" data-theatre="0" data-teacher="0" data-tour="0">
 <div id="app">
   <header class="top" id="top-bar">
     <div class="top-primary">
@@ -1292,6 +1391,10 @@ body.theatre-mode #demo-badge, body[data-theatre="1"] #demo-badge { display: non
     </div>
     <nav class="top-tools" aria-label="Toolbar">
       <div class="top-actions">
+        <button type="button" class="btn ico-btn tour-cta tour-play-cta tip-below" id="btn-tour" aria-label="語音導覽" data-tip="播放／暫停 4 站雙語語音導覽" aria-pressed="false">
+          <svg class="ui-ico" id="ico-tour-top" viewBox="0 0 24 24" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"/></svg>
+          <span class="ico-lbl" id="lbl-short-tour">導覽</span>
+        </button>
         <button type="button" class="btn ico-btn tour-cta tip-below" id="btn-cheatsheet" aria-label="9 大圓形定理總表" data-tip="9 大圓形定理總表">
           <svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
           <span class="ico-lbl" id="lbl-short-cs">總表</span>
@@ -1364,9 +1467,12 @@ body.theatre-mode #demo-badge, body[data-theatre="1"] #demo-badge { display: non
       <div class="stage-scale" id="ui-drag-hint">1:1 等比例 · R = 5 · 拖動白芯點驗證</div>
 
       <div class="subtitle" id="reason-bar">
-        <span class="hkeaa-badge">HKEAA</span>
-        <em class="sub-key" id="ui-reason-en">∠ at centre twice ∠ at ⊙ce</em>
-        <span class="reason-zh" id="ui-reason-zh">圓心角兩倍於圓周角</span>
+        <div class="tour-caption-line" id="ui-tour-caption" aria-live="polite"></div>
+        <div class="reason-meta-row">
+          <span class="hkeaa-badge">HKEAA</span>
+          <em class="sub-key" id="ui-reason-en">∠ at centre twice ∠ at ⊙ce</em>
+          <span class="reason-zh" id="ui-reason-zh">圓心角兩倍於圓周角</span>
+        </div>
       </div>
 
       <button type="button" class="theatre-exit-btn" id="btn-theatre-exit">✕ 退出劇院</button>
@@ -1423,6 +1529,10 @@ body.theatre-mode #demo-badge, body[data-theatre="1"] #demo-badge { display: non
             <svg class="ui-ico" id="ico-play" viewBox="0 0 24 24" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"/></svg>
             <span id="play-txt">演示</span>
           </button>
+          <button type="button" class="pbtn voice-btn voice-on" id="btn-voice" aria-pressed="true" data-tip="開啟／關閉導覽配音" aria-label="開啟／關閉導覽配音">
+            <svg class="ui-ico" id="ico-voice" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+            <span class="pbtn-txt" id="voice-txt">配音</span>
+          </button>
           <button type="button" class="pbtn speed-btn" id="btn-speed" data-tip="演示速度" aria-label="演示速度">1×</button>
           <button type="button" class="pbtn replay-pill" id="btn-reset" data-tip="重設目前情境" aria-label="重設目前情境">
             <svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
@@ -1438,6 +1548,7 @@ body.theatre-mode #demo-badge, body[data-theatre="1"] #demo-badge { display: non
         <div class="loop-wrap">
           <input id="demo-scrub" type="range" min="0" max="100" step="0.5" value="0" aria-label="演示進度">
           <span id="demo-badge">演示 · 0%</span>
+          <button type="button" class="audio-status" id="audio-status" hidden></button>
         </div>
         <div class="sceneinfo" id="sceneinfo">第 2/4 站 · 圓心角兩倍</div>
       </div>

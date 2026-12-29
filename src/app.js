@@ -49,6 +49,20 @@ import {
   renderMiniTheorem,
   renderSpeedrunCanvas,
 } from './canvasRenderer.js';
+import {
+  AUDIO_STATES,
+  TourAudioEngine,
+} from './tourAudioEngine.js';
+import {
+  STATION_COUNT,
+  applyAudioManifestTimings,
+  getTotalTourMs,
+  getStationStartMs,
+  getStationFromMs,
+  getBeatAtMs,
+  getBeatStartMs,
+  getTourScriptManifest,
+} from './storyTour.js';
 
 const DEFAULT_PARAMS = {
   // Station 0: chords
@@ -140,6 +154,11 @@ const state = {
   demoPlaying: false,
   demoSpeed: 1,
   demoProgress: 0,
+  tourActive: false,
+  tourPaused: false,
+  tourCompleted: false,
+  tourElapsedMs: 0,
+  voiceEnabled: query.voice !== null ? query.voice : (saved?.voiceEnabled !== false),
   mobileTeleOpen: false,
   optionsOpen: false,
   activePreset: query.preset || null,
@@ -160,6 +179,7 @@ if (query.preset) {
   }
 }
 
+const tourAudio = new TourAudioEngine();
 let lastComputed = null;
 let lastLayout = null;
 let activeHandle = null;
@@ -170,6 +190,12 @@ let limitRaf = null;
 let limitPlaying = false;
 let demoRaf = null;
 let demoLastTs = 0;
+let tourRaf = null;
+let tourLastTs = 0;
+let lastBeatIndex = -1;
+let activeAudioStation = -1;
+let waitFrozenSince = 0;
+let scrubWasPlaying = false;
 let quizTab = 'speedrun';
 let drawerTab = 'notes';
 let srTimerId = null;
@@ -191,6 +217,37 @@ const ICON_SUN = '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.
 const ICON_MOON = '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>';
 const ICON_PLAY = '<polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"/>';
 const ICON_PAUSE = '<rect x="6" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none"/><rect x="14" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none"/>';
+const ICON_REPLAY = '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>';
+const ICON_VOL_ON = '<path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>';
+const ICON_VOL_OFF = '<path d="M11 5L6 9H2v6h4l5 4V5z"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>';
+
+const MASCOT_MAP = {
+  idle: './assets/mascot/darwin_idle.webp',
+  fly: './assets/mascot/darwin_fly.webp',
+  happy: './assets/mascot/darwin_happy.webp',
+  think: './assets/mascot/darwin_think.webp',
+  victory: './assets/mascot/darwin_victory.webp',
+  warn: './assets/mascot/darwin_warn.webp',
+};
+
+function escapeHtml(s) {
+  return String(s || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function formatTourCaptionHtml(raw) {
+  return escapeHtml(raw).replace(/\[\[([^\]]+)\]\]/g, '<mark class="tour-kw">$1</mark>');
+}
+
+function formatClock(sec) {
+  const s = Math.max(0, Math.floor(Number(sec) || 0));
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${m}:${String(rem).padStart(2, '0')}`;
+}
 
 function setRangePct(el) {
   if (!el) return;
@@ -206,6 +263,7 @@ function persist() {
   saveProgress({
     lang: state.lang,
     theme: state.theme,
+    voiceEnabled: state.voiceEnabled,
     bestScore: state.bestScore,
     mastery: state.mastery,
     quizAnswers: state.quizAnswers,
@@ -330,12 +388,80 @@ function updateZoomUI() {
   if (tog) tog.textContent = pctTxt;
 }
 
+function updateVoiceButtonUI() {
+  const L = state.lang;
+  const btn = document.getElementById('btn-voice');
+  const ico = document.getElementById('ico-voice');
+  const txt = document.getElementById('voice-txt');
+  if (btn) {
+    btn.classList.toggle('voice-on', state.voiceEnabled);
+    btn.setAttribute('aria-pressed', state.voiceEnabled ? 'true' : 'false');
+    setTipAndAria(btn, tUi(L, 'tipVoice'), tUi(L, 'tipVoice'));
+  }
+  if (ico) ico.innerHTML = state.voiceEnabled ? ICON_VOL_ON : ICON_VOL_OFF;
+  if (txt) txt.textContent = state.voiceEnabled ? tUi(L, 'btnVoiceOn') : tUi(L, 'btnVoiceOff');
+}
+
+function syncAudioStatusChip() {
+  const el = document.getElementById('audio-status');
+  if (!el) return;
+  const L = state.lang;
+  if (!state.tourActive || state.tourCompleted) {
+    el.hidden = true;
+    el.textContent = '';
+    el.classList.remove('err');
+    return;
+  }
+  if (!state.voiceEnabled) {
+    el.hidden = false;
+    el.textContent = tUi(L, 'audioMuted');
+    el.classList.remove('err');
+    return;
+  }
+  if (tourAudio.autoplayBlocked) {
+    el.hidden = false;
+    el.textContent = tUi(L, 'audioTapPlay');
+    el.classList.remove('err');
+    return;
+  }
+  if (tourAudio.state === AUDIO_STATES.LOADING || tourAudio.state === AUDIO_STATES.BUFFERING) {
+    el.hidden = false;
+    el.textContent = tUi(L, 'audioLoading');
+    el.classList.remove('err');
+    return;
+  }
+  if (!tourAudio.manifestLoaded || tourAudio.state === AUDIO_STATES.ERROR) {
+    el.hidden = false;
+    el.textContent = tUi(L, 'audioError');
+    el.classList.add('err');
+    return;
+  }
+  el.hidden = true;
+  el.textContent = '';
+  el.classList.remove('err');
+}
+
 function updatePlayButtonUI() {
   const L = state.lang;
+  const isPlaying = (state.tourActive && !state.tourPaused && !state.tourCompleted) || state.demoPlaying;
   const ico = document.getElementById('ico-play');
   const txt = document.getElementById('play-txt');
-  if (ico) ico.innerHTML = state.demoPlaying ? ICON_PAUSE : ICON_PLAY;
-  if (txt) txt.textContent = state.demoPlaying ? tUi(L, 'btnPauseDemo') : tUi(L, 'btnPlayDemo');
+  if (ico) ico.innerHTML = state.tourCompleted ? ICON_REPLAY : (isPlaying ? ICON_PAUSE : ICON_PLAY);
+  if (txt) {
+    txt.textContent = state.tourCompleted
+      ? tUi(L, 'btnReplayTour')
+      : (isPlaying ? tUi(L, 'btnPauseDemo') : (state.tourActive ? tUi(L, 'lblShortTour') : tUi(L, 'btnPlayDemo')));
+  }
+  const topBtn = document.getElementById('btn-tour');
+  const topIco = document.getElementById('ico-tour-top');
+  const topLbl = document.getElementById('lbl-short-tour');
+  if (topBtn) {
+    topBtn.classList.toggle('on', state.tourActive && !state.tourCompleted);
+    topBtn.setAttribute('aria-pressed', state.tourActive && !state.tourPaused && !state.tourCompleted ? 'true' : 'false');
+    setTipAndAria(topBtn, tUi(L, 'tipTour'), tUi(L, 'btnTour'));
+  }
+  if (topIco) topIco.innerHTML = state.tourCompleted ? ICON_REPLAY : (isPlaying && state.tourActive ? ICON_PAUSE : ICON_PLAY);
+  if (topLbl) topLbl.textContent = state.tourCompleted ? tUi(L, 'btnReplayTour') : tUi(L, 'lblShortTour');
 }
 
 function updateDemoProgressUI() {
@@ -347,7 +473,14 @@ function updateDemoProgressUI() {
   }
   if (scrub) setRangePct(scrub);
   const badge = document.getElementById('demo-badge');
-  if (badge) badge.textContent = `${tUi(L, 'demoBadge')} · ${Math.round(p)}%`;
+  if (badge) {
+    if (state.tourActive) {
+      const totalMs = getTotalTourMs(L);
+      badge.textContent = `${formatClock(state.tourElapsedMs / 1000)} / ${formatClock(totalMs / 1000)}`;
+    } else {
+      badge.textContent = `${tUi(L, 'demoBadge')} · ${Math.round(p)}%`;
+    }
+  }
   const fill = document.getElementById('film-pfill');
   const thumb = document.getElementById('film-pthumb');
   if (fill) fill.style.width = `${p.toFixed(2)}%`;
@@ -362,6 +495,7 @@ function renderChromeText() {
   document.body.dataset.theatre = state.theatre ? '1' : '0';
   document.body.classList.toggle('theatre-mode', state.theatre);
   document.body.dataset.teacher = state.teacherMode ? '1' : '0';
+  document.body.dataset.tour = state.tourActive ? '1' : '0';
   document.body.dataset.consoleMode = state.consoleMode;
 
   document.getElementById('ui-app-title').textContent = tUi(L, 'appTitle');
@@ -433,8 +567,10 @@ function renderChromeText() {
   const btnCm = document.getElementById('btn-console-mode');
   setTipAndAria(btnCm, tUi(L, 'tipConsoleMode'), tUi(L, 'tipConsoleMode'));
   btnCm.classList.toggle('on', state.consoleMode !== 'full');
+  updateVoiceButtonUI();
   updatePlayButtonUI();
   updateDemoProgressUI();
+  syncAudioStatusChip();
 
   document.getElementById('ui-teacher-banner').textContent = tUi(L, 'teacherActive');
   document.getElementById('ui-disclaimer').textContent = tUi(L, 'disclaimerText');
@@ -570,11 +706,17 @@ function renderReasonBar(comp) {
 
   const mascot = document.getElementById('stage-mascot');
   if (mascot) {
-    const wantSrc = isTrap
-      ? './assets/mascot/darwin_warn.webp'
+    let wantSrc = isTrap
+      ? MASCOT_MAP.warn
       : (state.sub === 'concyclic' && comp.isConcyclic)
-        ? './assets/mascot/darwin_victory.webp'
-        : './assets/mascot/darwin_idle.webp';
+        ? MASCOT_MAP.victory
+        : MASCOT_MAP.idle;
+    if (state.tourActive) {
+      const info = getBeatAtMs(state.tourElapsedMs, state.lang);
+      if (info?.beat?.mascot && MASCOT_MAP[info.beat.mascot]) {
+        wantSrc = MASCOT_MAP[info.beat.mascot];
+      }
+    }
     if (mascot.getAttribute('src') !== wantSrc) mascot.setAttribute('src', wantSrc);
   }
 }
@@ -1136,6 +1278,37 @@ function stopLimitAnim() {
   }
 }
 
+function cancelTourRaf() {
+  if (tourRaf !== null) {
+    cancelAnimationFrame(tourRaf);
+    tourRaf = null;
+  }
+}
+
+function exitTour(restoreSnapshot = false) {
+  cancelTourRaf();
+  tourAudio.stop();
+  activeAudioStation = -1;
+  waitFrozenSince = 0;
+  const wasActive = state.tourActive;
+  state.tourActive = false;
+  state.tourPaused = false;
+  state.tourCompleted = false;
+  state.demoPlaying = false;
+  lastBeatIndex = -1;
+  const cap = document.getElementById('ui-tour-caption');
+  if (cap) cap.textContent = '';
+  document.body.dataset.tour = '0';
+  if (wasActive && restoreSnapshot) {
+    const snap = stateStack.pop('tour');
+    if (snap) applySnapshot(snap);
+  } else if (wasActive) {
+    stateStack.pop('tour');
+  }
+  updatePlayButtonUI();
+  syncAudioStatusChip();
+}
+
 function stopDemoAnim() {
   state.demoPlaying = false;
   demoLastTs = 0;
@@ -1143,8 +1316,277 @@ function stopDemoAnim() {
     cancelAnimationFrame(demoRaf);
     demoRaf = null;
   }
+  if (state.tourActive) {
+    exitTour(false);
+    return;
+  }
   updatePlayButtonUI();
 }
+
+function applyTourFrame(elapsedMs, forceFull = false) {
+  const L = state.lang;
+  const totalMs = getTotalTourMs(L);
+  const clampedMs = clamp(elapsedMs, 0, totalMs);
+  state.tourElapsedMs = clampedMs;
+  state.demoProgress = totalMs > 0 ? clamp((clampedMs / totalMs) * 100, 0, 100) : 0;
+
+  const info = getBeatAtMs(clampedMs, L);
+  const { beat, index, ease } = info;
+  const stationChanged = state.station !== beat.station;
+  const subChanged = state.sub !== beat.sub;
+  let flagChanged = false;
+
+  state.station = beat.station;
+  state.sub = beat.sub;
+  state.activePreset = null;
+  if (beat.flags) {
+    for (const [fk, fv] of Object.entries(beat.flags)) {
+      if (state[fk] !== fv) {
+        state[fk] = fv;
+        flagChanged = true;
+      }
+    }
+  }
+  if (beat.from) {
+    for (const [k, v0] of Object.entries(beat.from)) {
+      if (beat.to && beat.to[k] !== undefined) {
+        state[k] = v0 + (beat.to[k] - v0) * ease;
+      } else {
+        state[k] = v0;
+      }
+    }
+  }
+
+  const cap = document.getElementById('ui-tour-caption');
+  if (cap) cap.innerHTML = formatTourCaptionHtml(beat.subText[L === 'en' ? 'en' : 'zh']);
+
+  if (stationChanged) {
+    upgradeMastery(state.mastery, `s${beat.station}`, 'visited');
+  }
+
+  if (forceFull || index !== lastBeatIndex || stationChanged || subChanged || flagChanged) {
+    lastBeatIndex = index;
+    drawAll();
+  } else {
+    drawLiveUpdate();
+  }
+}
+
+function completeTour() {
+  const totalMs = getTotalTourMs(state.lang);
+  cancelTourRaf();
+  tourAudio.stop();
+  activeAudioStation = -1;
+  waitFrozenSince = 0;
+  state.tourElapsedMs = totalMs;
+  state.demoProgress = 100;
+  state.tourPaused = true;
+  state.tourCompleted = true;
+  state.demoPlaying = false;
+  applyTourFrame(totalMs, false);
+  updatePlayButtonUI();
+  updateDemoProgressUI();
+  syncAudioStatusChip();
+}
+
+function startTourAudioAtMs(elapsedMs, autoPlay = true) {
+  if (!state.voiceEnabled || !tourAudio.manifestLoaded) {
+    activeAudioStation = -1;
+    tourAudio.stop();
+    syncAudioStatusChip();
+    return;
+  }
+  const { stationIdx, localSec } = getStationFromMs(elapsedMs, state.lang);
+  activeAudioStation = stationIdx;
+  tourAudio.setPlaybackRate(state.demoSpeed);
+  if (stationIdx + 1 < STATION_COUNT) {
+    tourAudio.preloadStation(state.lang, stationIdx + 1);
+  }
+  tourAudio.playStation({
+    stationIdx,
+    lang: state.lang,
+    startSec: localSec,
+    autoPlay,
+  });
+  syncAudioStatusChip();
+}
+
+function ensureTourLoop() {
+  cancelTourRaf();
+  tourLastTs = performance.now();
+  const tick = (now) => {
+    if (!state.tourActive || state.tourPaused || state.tourCompleted) {
+      tourRaf = null;
+      return;
+    }
+    const L = state.lang;
+    const totalMs = getTotalTourMs(L);
+    const dt = Math.max(0, Math.min(80, now - tourLastTs));
+    tourLastTs = now;
+
+    if (state.voiceEnabled && tourAudio.manifestLoaded && tourAudio.state === AUDIO_STATES.PLAYING && activeAudioStation >= 0) {
+      waitFrozenSince = 0;
+      const nextMs = getStationStartMs(activeAudioStation, L) + tourAudio.getCurrentTimeSec() * 1000;
+      if (nextMs >= totalMs - 20 && activeAudioStation === STATION_COUNT - 1) {
+        completeTour();
+        return;
+      }
+      applyTourFrame(Math.min(nextMs, totalMs));
+    } else if (state.voiceEnabled && tourAudio.manifestLoaded && tourAudio.waitFrozen) {
+      if (!waitFrozenSince) waitFrozenSince = now;
+      if (now - waitFrozenSince > 2200) {
+        const nextMs = state.tourElapsedMs + dt * state.demoSpeed;
+        if (nextMs >= totalMs) {
+          completeTour();
+          return;
+        }
+        applyTourFrame(nextMs);
+      }
+    } else {
+      waitFrozenSince = 0;
+      const nextMs = state.tourElapsedMs + dt * state.demoSpeed;
+      if (nextMs >= totalMs) {
+        completeTour();
+        return;
+      }
+      applyTourFrame(nextMs);
+    }
+
+    syncAudioStatusChip();
+    tourRaf = requestAnimationFrame(tick);
+  };
+  tourRaf = requestAnimationFrame(tick);
+}
+
+function startOrToggleTour({ fromStation = null, forceStart = false } = {}) {
+  stopLimitAnim();
+  if (demoRaf !== null) {
+    cancelAnimationFrame(demoRaf);
+    demoRaf = null;
+  }
+
+  if (!state.tourActive || forceStart) {
+    if (!state.tourActive) stateStack.push('tour', getSnapshot());
+    const startMs = fromStation !== null ? getStationStartMs(fromStation, state.lang) : 0;
+    state.tourActive = true;
+    state.tourPaused = false;
+    state.tourCompleted = false;
+    state.demoPlaying = true;
+    lastBeatIndex = -1;
+    waitFrozenSince = 0;
+    applyTourFrame(startMs, true);
+    startTourAudioAtMs(startMs, true);
+    ensureTourLoop();
+    return;
+  }
+
+  if (state.tourCompleted) {
+    state.tourCompleted = false;
+    state.tourPaused = false;
+    state.demoPlaying = true;
+    lastBeatIndex = -1;
+    waitFrozenSince = 0;
+    applyTourFrame(0, true);
+    startTourAudioAtMs(0, true);
+    ensureTourLoop();
+    return;
+  }
+
+  if (state.tourPaused) {
+    state.tourPaused = false;
+    state.demoPlaying = true;
+    waitFrozenSince = 0;
+    updatePlayButtonUI();
+    if (state.voiceEnabled && tourAudio.manifestLoaded) {
+      const { stationIdx } = getStationFromMs(state.tourElapsedMs, state.lang);
+      const entry = tourAudio.getTrackEntry(state.lang, stationIdx);
+      const expectSrc = entry && entry.outFile ? `./${entry.outFile}` : null;
+      if (
+        expectSrc &&
+        tourAudio.tourAudioMeta.stationIdx === stationIdx &&
+        tourAudio.tourAudioMeta.lang === state.lang &&
+        tourAudio.tourAudioMeta.src === expectSrc &&
+        tourAudio.audio &&
+        tourAudio.audio.src
+      ) {
+        tourAudio.resume();
+      } else {
+        startTourAudioAtMs(state.tourElapsedMs, true);
+      }
+    }
+    syncAudioStatusChip();
+    ensureTourLoop();
+    return;
+  }
+
+  // Pause active tour
+  state.tourPaused = true;
+  state.demoPlaying = false;
+  cancelTourRaf();
+  tourAudio.pause();
+  updatePlayButtonUI();
+  syncAudioStatusChip();
+}
+
+function seekTourToMs(targetMs, { autoPlayAudio = false } = {}) {
+  const L = state.lang;
+  const totalMs = getTotalTourMs(L);
+  const clamped = clamp(Number(targetMs) || 0, 0, totalMs);
+  state.tourCompleted = clamped >= totalMs - 20;
+  lastBeatIndex = -1;
+  applyTourFrame(clamped, true);
+  if (autoPlayAudio && !state.tourCompleted) {
+    state.tourPaused = false;
+    state.demoPlaying = true;
+    startTourAudioAtMs(clamped, true);
+    ensureTourLoop();
+  } else {
+    updatePlayButtonUI();
+    syncAudioStatusChip();
+  }
+}
+
+function stepTourStation(delta) {
+  const cur = getStationFromMs(state.tourElapsedMs, state.lang).stationIdx;
+  const next = clamp(cur + delta, 0, STATION_COUNT - 1);
+  const startMs = getStationStartMs(next, state.lang);
+  seekTourToMs(startMs, { autoPlayAudio: !state.tourPaused && !state.tourCompleted });
+}
+
+function setVoiceEnabled(on) {
+  state.voiceEnabled = Boolean(on);
+  persist();
+  updateVoiceButtonUI();
+  if (state.tourActive && !state.tourPaused && !state.tourCompleted) {
+    if (state.voiceEnabled) {
+      startTourAudioAtMs(state.tourElapsedMs, true);
+    } else {
+      activeAudioStation = -1;
+      tourAudio.stop();
+    }
+  }
+  syncAudioStatusChip();
+}
+
+tourAudio.setCallbacks({
+  onEnded: (stationIdx) => {
+    if (!state.tourActive || state.tourPaused || state.tourCompleted) return;
+    if (stationIdx + 1 < STATION_COUNT) {
+      const nextMs = getStationStartMs(stationIdx + 1, state.lang);
+      lastBeatIndex = -1;
+      applyTourFrame(nextMs, true);
+      startTourAudioAtMs(nextMs, true);
+    } else {
+      completeTour();
+    }
+  },
+  onStateChange: () => {
+    syncAudioStatusChip();
+  },
+  onAutoplayBlocked: () => {
+    syncAudioStatusChip();
+  },
+});
 
 function applyDemoProgress(pPct) {
   const p = clamp(Number(pPct) || 0, 0, 100);
@@ -1188,30 +1630,7 @@ function applyDemoProgress(pPct) {
 }
 
 function toggleDemoAnim() {
-  if (state.demoPlaying) {
-    stopDemoAnim();
-    updateDemoProgressUI();
-    return;
-  }
-  stopLimitAnim();
-  if (state.demoProgress >= 99.5) state.demoProgress = 0;
-  state.demoPlaying = true;
-  demoLastTs = performance.now();
-  updatePlayButtonUI();
-  const baseDurMs = 7000;
-  const step = (now) => {
-    if (!state.demoPlaying) return;
-    const dt = Math.max(0, Math.min(80, now - demoLastTs));
-    demoLastTs = now;
-    const nextP = (state.demoProgress + (dt / baseDurMs) * 100 * state.demoSpeed) % 100;
-    applyDemoProgress(nextP);
-    syncPresetChipsActive();
-    drawLiveUpdate();
-    demoRaf = requestAnimationFrame(step);
-  };
-  applyDemoProgress(state.demoProgress);
-  drawLiveUpdate();
-  demoRaf = requestAnimationFrame(step);
+  startOrToggleTour({ fromStation: state.tourActive ? null : state.station });
 }
 
 function setOptionsOpen(open) {
@@ -1841,12 +2260,44 @@ document.getElementById('btn-theme').onclick = () => {
     renderSpeedrunCanvas(document.getElementById('sr-canvas'), srState.question, state.theme);
   }
 };
-document.getElementById('btn-lang').onclick = () => {
-  state.lang = state.lang === 'zh-HK' ? 'en' : 'zh-HK';
+function switchLangPreserveTour(targetLang) {
+  const nextLang = targetLang === 'en' ? 'en' : 'zh-HK';
+  if (state.lang === nextLang) return;
+  let mapped = null;
+  if (state.tourActive) {
+    const info = getBeatAtMs(state.tourElapsedMs, state.lang);
+    mapped = { index: info.index, localU: info.localU };
+  }
+  state.lang = nextLang;
   persist();
-  drawAll();
+  if (state.tourActive && mapped) {
+    const bStart = getBeatStartMs(mapped.index, nextLang);
+    const nextInfo = getBeatAtMs(bStart + 10, nextLang);
+    const span = Math.max(0, nextInfo.endMs - nextInfo.startMs);
+    const targetMs = nextInfo.startMs + span * mapped.localU;
+    lastBeatIndex = -1;
+    applyTourFrame(targetMs, true);
+    if (!state.tourPaused && !state.tourCompleted && state.voiceEnabled && tourAudio.manifestLoaded) {
+      startTourAudioAtMs(targetMs, true);
+    }
+  } else {
+    drawAll();
+  }
   if (document.getElementById('modal-quiz').classList.contains('open')) renderQuizModal();
   if (document.getElementById('drawer-panel').classList.contains('open')) renderDrawer();
+}
+
+document.getElementById('btn-tour').onclick = () => {
+  startOrToggleTour({ fromStation: state.tourActive ? null : 0 });
+};
+document.getElementById('btn-voice').onclick = () => setVoiceEnabled(!state.voiceEnabled);
+document.getElementById('audio-status').onclick = () => {
+  if (state.tourActive && tourAudio.autoplayBlocked && state.voiceEnabled) {
+    startTourAudioAtMs(state.tourElapsedMs, true);
+  }
+};
+document.getElementById('btn-lang').onclick = () => {
+  switchLangPreserveTour(state.lang === 'zh-HK' ? 'en' : 'zh-HK');
 };
 
 // Stage zoom pill
@@ -1861,12 +2312,19 @@ document.getElementById('btn-zoom-reset').onclick = () => setZoom(1);
 document.getElementById('btn-zoom-fit').onclick = () => setZoom(1);
 
 // Integrated transport bar
-document.getElementById('btn-prev-sub').onclick = () => stepSub(-1);
-document.getElementById('btn-next-sub').onclick = () => stepSub(1);
+document.getElementById('btn-prev-sub').onclick = () => {
+  if (state.tourActive) stepTourStation(-1);
+  else stepSub(-1);
+};
+document.getElementById('btn-next-sub').onclick = () => {
+  if (state.tourActive) stepTourStation(1);
+  else stepSub(1);
+};
 document.getElementById('btn-play').onclick = toggleDemoAnim;
 document.getElementById('btn-speed').onclick = () => {
   const i = DEMO_SPEEDS.indexOf(state.demoSpeed);
   state.demoSpeed = DEMO_SPEEDS[(i + 1) % DEMO_SPEEDS.length];
+  tourAudio.setPlaybackRate(state.demoSpeed);
   document.getElementById('btn-speed').textContent = `${state.demoSpeed}×`;
 };
 document.getElementById('btn-console-mode').onclick = cycleConsoleMode;
@@ -1881,18 +2339,51 @@ document.getElementById('btn-reset').onclick = () => {
 };
 
 const demoScrub = document.getElementById('demo-scrub');
-demoScrub.addEventListener('pointerdown', () => { activeSliderId = 'demo-scrub'; });
+demoScrub.addEventListener('pointerdown', () => {
+  activeSliderId = 'demo-scrub';
+  scrubWasPlaying = state.tourActive && !state.tourPaused && !state.tourCompleted;
+  if (scrubWasPlaying) {
+    cancelTourRaf();
+    tourAudio.pause();
+  }
+});
 demoScrub.addEventListener('focus', () => { activeSliderId = 'demo-scrub'; });
-demoScrub.addEventListener('pointerup', () => { if (activeSliderId === 'demo-scrub') activeSliderId = null; });
-demoScrub.addEventListener('pointercancel', () => { if (activeSliderId === 'demo-scrub') activeSliderId = null; });
-demoScrub.addEventListener('blur', () => { if (activeSliderId === 'demo-scrub') activeSliderId = null; });
+const finishScrub = () => {
+  if (activeSliderId === 'demo-scrub') activeSliderId = null;
+  if (state.tourActive && scrubWasPlaying) {
+    const resumeNow = scrubWasPlaying;
+    scrubWasPlaying = false;
+    seekTourToMs(state.tourElapsedMs, { autoPlayAudio: resumeNow && !state.tourCompleted });
+  } else {
+    scrubWasPlaying = false;
+  }
+};
+demoScrub.addEventListener('pointerup', finishScrub);
+demoScrub.addEventListener('pointercancel', finishScrub);
+demoScrub.addEventListener('blur', () => {
+  if (activeSliderId === 'demo-scrub') activeSliderId = null;
+  scrubWasPlaying = false;
+});
 demoScrub.addEventListener('input', (e) => {
   stopLimitAnim();
-  stopDemoAnim();
   setRangePct(demoScrub);
-  applyDemoProgress(Number(e.target.value));
+  const pct = clamp(Number(e.target.value) || 0, 0, 100);
+  if (state.tourActive) {
+    const totalMs = getTotalTourMs(state.lang);
+    seekTourToMs((pct / 100) * totalMs, { autoPlayAudio: false });
+    return;
+  }
+  stopDemoAnim();
+  applyDemoProgress(pct);
   syncPresetChipsActive();
   drawLiveUpdate();
+});
+demoScrub.addEventListener('change', (e) => {
+  if (state.tourActive && !scrubWasPlaying && activeSliderId === null) {
+    const totalMs = getTotalTourMs(state.lang);
+    const pct = clamp(Number(e.target.value) || 0, 0, 100);
+    seekTourToMs((pct / 100) * totalMs, { autoPlayAudio: !state.tourPaused && !state.tourCompleted });
+  }
 });
 
 ['modal-cheatsheet', 'modal-quiz', 'drawer-panel'].forEach((id) => {
@@ -1917,6 +2408,7 @@ document.addEventListener('keydown', (e) => {
     else if (document.getElementById('modal-quiz').classList.contains('open')) openQuiz(false);
     else if (document.getElementById('drawer-panel').classList.contains('open')) openDrawer(false);
     else if (state.theatre) { state.theatre = false; drawAll(); }
+    else if (state.tourActive) { exitTour(true); drawAll(); }
     return;
   }
 
@@ -1947,11 +2439,29 @@ window.__sim = {
   goTo: (stationIdx, sub, overrides) => goToStation(stationIdx, sub, overrides),
   applyPreset: (id) => applyPreset(id),
   setTheme: (t) => { state.theme = t === 'light' ? 'light' : 'dark'; persist(); drawAll(); },
-  setLang: (l) => { state.lang = l === 'en' ? 'en' : 'zh-HK'; persist(); drawAll(); },
+  setLang: (l) => switchLangPreserveTour(l),
   setTheatre: (on) => { state.theatre = Boolean(on); drawAll(); },
   setZoom: (z) => setZoom(z),
   setConsoleMode: (m) => setConsoleMode(m),
   toggleDemo: () => toggleDemoAnim(),
+  startTour: (stationIdx = 0) => startOrToggleTour({ fromStation: stationIdx, forceStart: true }),
+  pauseTour: () => {
+    if (state.tourActive && !state.tourPaused && !state.tourCompleted) {
+      startOrToggleTour();
+    }
+  },
+  stopTour: () => { exitTour(false); drawAll(); },
+  seekTourMs: (ms, autoPlay = false) => {
+    if (!state.tourActive) {
+      state.tourActive = true;
+      state.tourPaused = !autoPlay;
+      state.demoPlaying = autoPlay;
+    }
+    seekTourToMs(ms, { autoPlayAudio: autoPlay });
+  },
+  setVoiceEnabled: (on) => setVoiceEnabled(on),
+  getAudioState: () => tourAudio.getAudioState(),
+  getTourScriptManifest: () => getTourScriptManifest(),
   openCheatSheet: (on) => openCheatSheet(Boolean(on)),
   openQuiz: (on, tab) => openQuiz(Boolean(on), tab),
   openDrawer: (on, tab) => openDrawer(Boolean(on), tab),
@@ -1976,6 +2486,12 @@ window.__sim = {
     demoPlaying: state.demoPlaying,
     demoSpeed: state.demoSpeed,
     demoProgress: state.demoProgress,
+    tourActive: state.tourActive,
+    tourPaused: state.tourPaused,
+    tourCompleted: state.tourCompleted,
+    tourElapsedMs: Math.round(state.tourElapsedMs),
+    tourTotalMs: Math.round(getTotalTourMs(state.lang)),
+    voiceEnabled: state.voiceEnabled,
   }),
   getComputed: () => lastComputed,
   getMetrics: () => ({
@@ -1994,6 +2510,16 @@ window.__film = {
   setState: (patch) => { if (patch && typeof patch === 'object') Object.assign(state, patch); drawAll(); },
 };
 
-// Initial render
+// Initial render & async audio manifest hydration (graceful silent fallback if offline/missing)
 drawAll();
+tourAudio.loadManifest('./audio/manifest.json').then((manifestData) => {
+  if (manifestData && applyAudioManifestTimings(manifestData)) {
+    tourAudio.preloadStation(state.lang, state.station);
+    syncAudioStatusChip();
+    updateDemoProgressUI();
+  }
+  if (query.tour) {
+    startOrToggleTour({ fromStation: state.station, forceStart: true });
+  }
+});
 window.__ready = true;
