@@ -668,8 +668,9 @@ function syncControlStructure(comp) {
       sliderCardHtml('rng-kang', tUi(L, 'lblAngleK'), 'val-kang', formatAngle(kAng, 0), 0, 360, 1, Math.round(kAng));
   } else {
     cards =
-      sliderCardHtml('rng-limitt', tUi(L, 'lblLimitProof'), 'val-limitt', state.limitT.toFixed(2), 0, 1, 0.005, state.limitT) +
-      sliderCardHtml('rng-rdeg', tUi(L, 'lblAngleR'), 'val-rdeg', formatAngle(state.rDeg, 0), 0, 360, 1, Math.round(wrapDeg360(state.rDeg)));
+      sliderCardHtml('rng-pdeg', tUi(L, 'lblAngleP'), 'val-pdeg', formatAngle(state.pDeg, 0), 0, 360, 1, Math.round(wrapDeg360(state.pDeg))) +
+      sliderCardHtml('rng-rdeg', tUi(L, 'lblAngleR'), 'val-rdeg', formatAngle(state.rDeg, 0), 0, 360, 1, Math.round(wrapDeg360(state.rDeg))) +
+      sliderCardHtml('rng-limitt', tUi(L, 'lblLimitProof'), 'val-limitt', state.limitT.toFixed(2), 0, 1, 0.005, state.limitT);
     actions = `
       <button type="button" class="sbtn ${state.side === 'right' ? 'active' : ''}" id="btn-side-r">${tUi(L, 'lblSideRight')}</button>
       <button type="button" class="sbtn ${state.side === 'left' ? 'active' : ''}" id="btn-side-l">${tUi(L, 'lblSideLeft')}</button>
@@ -1001,6 +1002,7 @@ function updateReadoutsAndValues(comp) {
       metricHtml(tUi(L, 'lblLimitT'), comp.limitT.toFixed(2)) +
       metricHtml(tUi(L, 'lblDiff'), formatAngle(comp.isAtLimit ? comp.theoremErrDeg : comp.limitErrDeg));
     fText = getAltFormulaText(comp);
+    syncSliderControl('rng-pdeg', Math.round(wrapDeg360(comp.pDeg)), 'val-pdeg', formatAngle(comp.pDeg, 0));
     syncSliderControl('rng-limitt', state.limitT, 'val-limitt', state.limitT.toFixed(2));
     syncSliderControl('rng-rdeg', Math.round(wrapDeg360(comp.rDeg)), 'val-rdeg', formatAngle(comp.rDeg, 0));
     const btnR = document.getElementById('btn-side-r');
@@ -1340,7 +1342,8 @@ canvas.addEventListener('pointermove', (e) => {
     state.kx = solved.kx;
     state.ky = solved.ky;
   } else if (state.sub === 'alt') {
-    if (activeHandle === 'Q') state.qDeg = ang;
+    if (activeHandle === 'P') state.pDeg = ang;
+    else if (activeHandle === 'Q') state.qDeg = ang;
     else if (activeHandle === 'R') state.rDeg = ang;
   }
 

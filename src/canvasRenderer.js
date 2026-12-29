@@ -2193,12 +2193,16 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
     const dTan = clamp(R * 0.30, 24, 58);
     const dAlt = clamp(R * 0.28, 24, 52);
     const pillFs = isCompact ? 9.8 : isNarrow ? 11.5 : 13.5;
+    const uOP = normVec(P.x - cx, P.y - cy, 0, 1);
+    const uTanP = { x: -uOP.y, y: uOP.x };
 
-    drawLine(ctx, T_L, T_R, isLimitMode ? hexAlpha(gold, '55') : gold, isLimitMode ? 2.0 : 3.0, isLimitMode ? [6, 4] : [], !isLimitMode && !pal.isLight ? 6 : 0);
+    const T_L_d = clipRayToRect(P, T_L, safeRect, 28);
+    const T_R_d = clipRayToRect(P, T_R, safeRect, 28);
+    drawLine(ctx, T_L_d, T_R_d, isLimitMode ? hexAlpha(gold, '55') : gold, isLimitMode ? 2.0 : 3.0, isLimitMode ? [6, 4] : [], !isLimitMode && !pal.isLight ? 6 : 0);
 
     if (isLimitMode) {
       const E_d = clipRayToRect(P, E, safeRect, 28);
-      const S_back_d = clipRayToRect(P, S_back, { left: 10, top: topPad + 6, right: w - 10, bottom: safeRect.bottom }, 28);
+      const S_back_d = clipRayToRect(P, S_back, safeRect, 28);
       drawLine(ctx, S_back_d, E_d, pal.cyan, 2.7, [], pal.isLight ? 0 : 6);
       drawLine(ctx, S, Rpt, pal.cyan, 2.1, [5, 4]);
       drawLine(ctx, P, Q, gold, 3.0);
@@ -2256,8 +2260,10 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
       const spClose = Math.hypot(S.x - P.x, S.y - P.y) < 58;
       const sTxt = 'S → P';
       const sFs = isCompact ? 10.2 : 11.5;
-      const sDir = spClose ? normVec(S.x - P.x - 28, -14, -1, -0.5) : normVec(S.x - cx, S.y - cy, -1, 0);
-      const sLbl = annot.radialLabelPos(S, sDir, 0, sTxt, sFs, spClose ? 16 : 11, true);
+      const uOS = normVec(S.x - cx, S.y - cy, -1, 0);
+      const uSP = normVec(S.x - P.x, S.y - P.y, -uTanP.x, -uTanP.y);
+      const sDir = spClose ? normVec(uSP.x * 1.1 + uOS.x * 1.0, uSP.y * 1.1 + uOS.y * 1.0, -1, -0.5) : uOS;
+      const sLbl = annot.radialLabelPos(S, sDir, 0, sTxt, sFs, spClose ? 17 : 11, true);
       annot.addVertexLabel({
         id: 'S',
         x: sLbl.x,
@@ -2271,9 +2277,9 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
         forceLeader: spClose,
         leaderThreshold: 22,
         candidates: [
-          { x: S.x - 36, y: S.y - 24 },
-          { x: S.x + 36, y: S.y - 24 },
-          { x: S.x - 42, y: S.y + 4 },
+          { x: S.x + uSP.x * 36 + uOS.x * 22, y: S.y + uSP.y * 36 + uOS.y * 22 },
+          { x: S.x + uOS.x * 30 - uSP.x * 16, y: S.y + uOS.y * 30 - uSP.y * 16 },
+          { x: S.x + uSP.x * 40 - uOS.x * 18, y: S.y + uSP.y * 40 - uOS.y * 18 },
         ],
       });
 
@@ -2288,7 +2294,7 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
         pal,
         fs: isCompact ? 11 : 12.5,
         candidates: [
-          { x: E_d.x, y: E_d.y - 16 },
+          { x: E_d.x + uOP.x * 16, y: E_d.y + uOP.y * 16 },
           { x: E_d.x - uPE.y * 16, y: E_d.y + uPE.x * 16 },
         ],
       });
@@ -2320,10 +2326,11 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
       drawLine(ctx, P, oppVert, pal.creamLine, 2.1);
       drawLine(ctx, P, chordEnd, gold, 3.4, [], pal.isLight ? 0 : 8);
 
+      const uPT = normVec(tanRay.x - P.x, tanRay.y - P.y, tanIsRight ? 1 : -1, 0);
       const startPt = bisectPoint(P, tanRay, chordEnd, isCompact ? 20 : 36);
       const endPt = bisectPoint(oppVert, P, chordEnd, isCompact ? 22 : 42);
-      const midX = (startPt.x + endPt.x) * 0.5 + (tanIsRight ? 18 : -18);
-      const midY = (startPt.y + endPt.y) * 0.5 + 8;
+      const midX = (startPt.x + endPt.x) * 0.5 + uPT.x * 16 + uOP.x * 8;
+      const midY = (startPt.y + endPt.y) * 0.5 + uPT.y * 16 + uOP.y * 8;
       ctx.save();
       ctx.beginPath();
       ctx.setLineDash([5, 4]);
@@ -2339,7 +2346,6 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
 
       const pTan = bisectPoint(P, tanRay, chordEnd, dTan);
       const pAlt = bisectPoint(oppVert, P, chordEnd, dAlt);
-      const uPT = normVec(tanRay.x - P.x, tanRay.y - P.y, tanIsRight ? 1 : -1, 0);
       annot.addPill({
         id: 'alt-tan',
         x: pTan.x,
@@ -2355,10 +2361,10 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
         leaderCol: hexAlpha(hlCol, '88'),
         leaderThreshold: dTan + 10,
         candidates: [
-          { x: pTan.x + uPT.x * 26, y: pTan.y - 24 },
-          { x: P.x + uPT.x * 46, y: P.y + 18 },
+          { x: pTan.x + uPT.x * 24 - uOP.x * 22, y: pTan.y + uPT.y * 24 - uOP.y * 22 },
+          { x: P.x + uPT.x * 46 + uOP.x * 18, y: P.y + uPT.y * 46 + uOP.y * 18 },
           bisectPoint(P, tanRay, chordEnd, Math.max(20, dTan - 16)),
-          { x: P.x + uPT.x * 36, y: P.y - 34 },
+          { x: P.x + uPT.x * 36 - uOP.x * 34, y: P.y + uPT.y * 36 - uOP.y * 34 },
         ],
       });
       annot.addPill({
@@ -2382,16 +2388,21 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
       });
     }
 
-    drawDot(ctx, P, 5.5, gold, pal.bg, 1.5);
-    annot.addPointObstacle(P.x, P.y, 7.5, 'P', false);
+    drawDragHandle(ctx, P, gold, pal, activeHandle === 'P', pulse);
     drawDragHandle(ctx, Q, pal.gold, pal, activeHandle === 'Q', pulse);
     drawDragHandle(ctx, Rpt, hlCol, pal, activeHandle === 'R', pulse);
+    pushHandle('P', P, 'circle');
     pushHandle('Q', Q, 'circle');
     pushHandle('R', Rpt, 'circle');
 
     const pTxt = lang === 'en' ? 'P (touch)' : 'P (切點)';
     const pFs = isShort ? 10.2 : 12;
-    const pLbl = annot.radialLabelPos(P, { x: 0, y: 1 }, 0, pTxt, pFs, isShort ? 8.5 : 11, true);
+    const pGap = isShort ? 13 : 14;
+    const pLbl = annot.radialLabelPos(P, uOP, 0, pTxt, pFs, pGap, true);
+    const pSide1 = annot.radialLabelPos(P, normVec(uOP.x * 0.5 + uTanP.x, uOP.y * 0.5 + uTanP.y, 1, 0), 0, pTxt, pFs, pGap + 2, true);
+    const pSide2 = annot.radialLabelPos(P, normVec(uOP.x * 0.5 - uTanP.x, uOP.y * 0.5 - uTanP.y, -1, 0), 0, pTxt, pFs, pGap + 2, true);
+    const pAbove1 = { x: P.x - uTanP.x * 50 - uOP.x * 14, y: P.y - uTanP.y * 50 - uOP.y * 14 };
+    const pAbove2 = { x: P.x + uTanP.x * 50 - uOP.x * 14, y: P.y + uTanP.y * 50 - uOP.y * 14 };
     annot.addVertexLabel({
       id: 'P',
       x: pLbl.x,
@@ -2400,10 +2411,13 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
       col: gold,
       pal,
       fs: pFs,
+      ownHandle: 'P',
       candidates: [
-        { x: P.x, y: P.y - 20 },
-        { x: P.x - 42, y: P.y + 12 },
-        { x: P.x + 42, y: P.y + 12 },
+        { x: pSide1.x, y: pSide1.y },
+        { x: pSide2.x, y: pSide2.y },
+        pAbove1,
+        pAbove2,
+        { x: P.x - uOP.x * 26, y: P.y - uOP.y * 26 },
       ],
     });
     addRadVert('Q', Q, 'Q', pal.ink, 'Q');

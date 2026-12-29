@@ -385,8 +385,52 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
         drag_slider_check("rng-kang", "val-kang", 0.15, 0.75, 50.0, "kite:kang")
 
         page.evaluate("() => window.__sim.goTo(3, 'alt', { pDeg: 270, qDeg: 38, rDeg: 148, side: 'right', limitT: 1 })")
+        drag_slider_check("rng-pdeg", "val-pdeg", 0.70, 0.15, 60.0, "alt:pdeg")
         drag_slider_check("rng-limitt", "val-limitt", 0.90, 0.15, 0.35, "alt:limitt")
         drag_slider_check("rng-rdeg", "val-rdeg", 0.20, 0.80, 60.0, "alt:rdeg")
+
+        # Live canvas pointer drag test on tangent point P in alt mode
+        page.evaluate("() => { window.__sim.setTheme('light'); window.__sim.goTo(3, 'alt', { pDeg: 270, qDeg: 38, rDeg: 148, side: 'right', limitT: 1 }); }")
+        page.wait_for_timeout(80)
+        p_drag_info = page.evaluate("""() => {
+            const cv = document.getElementById('main-canvas');
+            const cr = cv.getBoundingClientRect();
+            const m = window.__sim.getMetrics();
+            const hp = (m.handles || []).find(h => h.id === 'P');
+            if (!hp) return null;
+            // Target ~0° (right side of circle): circle radius in px = m.sx * 5
+            const cx = cr.width * 0.5; // fallback only; derive exact cx from P(270°)
+            const rPx = m.sx * 5;
+            const ox = hp.x;
+            const oy = hp.y - rPx;
+            return {
+                x0: cr.left + hp.x,
+                y0: cr.top + hp.y,
+                x1: cr.left + ox + rPx,
+                y1: cr.top + oy,
+                p0: window.__sim.getComputed().pDeg,
+            };
+        }""")
+        if not p_drag_info:
+            errors.append(f"{browser_name}: alt handle P missing from getMetrics().handles")
+        else:
+            page.mouse.move(p_drag_info["x0"], p_drag_info["y0"])
+            page.mouse.down()
+            page.mouse.move((p_drag_info["x0"] + p_drag_info["x1"]) / 2, (p_drag_info["y0"] + p_drag_info["y1"]) / 2, steps=6)
+            page.mouse.move(p_drag_info["x1"], p_drag_info["y1"], steps=6)
+            page.mouse.up()
+            page.wait_for_timeout(80)
+            after_p = page.evaluate("""() => ({
+                pDeg: window.__sim.getComputed().pDeg,
+                val: document.getElementById('val-pdeg')?.textContent || '',
+                err: window.__sim.getComputed().theoremErrDeg,
+            })""")
+            delta_p = abs(((after_p["pDeg"] - p_drag_info["p0"] + 540) % 360) - 180)
+            if delta_p < 20 or after_p["err"] > 1e-4 or f"{round(after_p['pDeg']) % 360}°" not in after_p["val"]:
+                errors.append(f"{browser_name}: alt canvas drag P failed before={p_drag_info['p0']} after={after_p} delta={delta_p}")
+            if shots_dir and browser_name == "chromium":
+                page.screenshot(path=str(shots_dir / "desktop_alt_p_controls.png"), full_page=False)
+        page.evaluate("() => window.__sim.setTheme('dark')")
 
         # 4. All-Buttons Audit
         # Side toggles & play/pause animation button
@@ -761,6 +805,10 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
             ("alt_low_q", "alt", {"limitT": 1, "side": "right", "qDeg": 295, "rDeg": 130}),
             ("alt_limit_035", "alt", {"limitT": 0.35, "side": "right"}),
             ("alt_limit_092", "alt", {"limitT": 0.92, "side": "right"}),
+            ("alt_p0_user_repro", "alt", {"pDeg": 0, "qDeg": 255, "rDeg": 115, "side": "right", "limitT": 1}),
+            ("alt_p90_top", "alt", {"pDeg": 90, "qDeg": 210, "rDeg": 325, "side": "right", "limitT": 1}),
+            ("alt_p180_left", "alt", {"pDeg": 180, "qDeg": 38, "rDeg": 310, "side": "right", "limitT": 1}),
+            ("alt_p0_limit_035", "alt", {"pDeg": 0, "qDeg": 255, "rDeg": 115, "side": "right", "limitT": 0.35}),
         ]
         mobile_cases = [
             ("perp_default", "perp", {}),
@@ -779,6 +827,7 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
             ("kite_close", "kite", {"kx": 5.8, "ky": 0.2}),
             ("alt_default", "alt", {"limitT": 1, "side": "right"}),
             ("alt_limit_035", "alt", {"limitT": 0.35, "side": "right"}),
+            ("alt_p0", "alt", {"pDeg": 0, "qDeg": 255, "rDeg": 115, "side": "right", "limitT": 1}),
         ]
         landscape_cases = [(f"{s}_default", s, {}) for s in sub_to_st.keys()]
         shot_map = {
@@ -790,6 +839,8 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
             ("desktop", "kite_top"): "desktop_kite_top.png",
             ("desktop", "kite_left"): "desktop_kite_left.png",
             ("desktop", "alt_limit_092"): "desktop_alt_limit_092.png",
+            ("desktop", "alt_p0_user_repro"): "desktop_alt_p0_draggable.png",
+            ("desktop", "alt_p90_top"): "desktop_alt_p90_top.png",
             ("desktop", "equal_diam"): "desktop_equal_diameter.png",
             ("desktop", "perp_vert"): "desktop_perp_vert.png",
         }
