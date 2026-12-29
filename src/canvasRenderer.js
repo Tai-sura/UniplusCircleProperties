@@ -701,6 +701,479 @@ class AnnotationManager {
   }
 }
 
+/* =====================================================================
+ * Vector-Only Tour Director Overlay Helpers (ZERO ctx.fillText calls)
+ * ===================================================================== */
+function clamp01Local(v) {
+  return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
+function getPalCol(pal, name) {
+  if (!name) return pal.gold;
+  if (name === 'coral') return pal.coral;
+  if (name === 'mint') return pal.mint;
+  if (name === 'cyan') return pal.cyan;
+  if (name === 'amber') return pal.amber;
+  if (name === 'violet') return pal.violet;
+  if (name === 'teal') return pal.teal;
+  if (name === 'pink') return pal.pink;
+  return pal.gold;
+}
+
+function drawPulseRing(ctx, pt, baseR, col, phase, reducedMotion = false, lw = 2.4) {
+  if (!pt) return;
+  ctx.save();
+  if (reducedMotion) {
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, baseR + 5, 0, Math.PI * 2);
+    ctx.strokeStyle = hexAlpha(col, '66');
+    ctx.lineWidth = lw;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, baseR + 11, 0, Math.PI * 2);
+    ctx.strokeStyle = hexAlpha(col, '33');
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+  const t = ((phase % 1) + 1) % 1;
+  const r1 = baseR + t * 18;
+  const a1 = Math.max(0.06, 0.85 * (1 - t));
+  ctx.globalAlpha = a1;
+  ctx.beginPath();
+  ctx.arc(pt.x, pt.y, r1, 0, Math.PI * 2);
+  ctx.strokeStyle = col;
+  ctx.lineWidth = lw * (1 - 0.35 * t);
+  ctx.stroke();
+
+  const t2 = (t + 0.5) % 1;
+  const r2 = baseR + t2 * 18;
+  ctx.globalAlpha = Math.max(0.04, 0.6 * (1 - t2));
+  ctx.beginPath();
+  ctx.arc(pt.x, pt.y, r2, 0, Math.PI * 2);
+  ctx.strokeStyle = col;
+  ctx.lineWidth = lw * 0.7;
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawVectorCross(ctx, pt, size, col, pal, alpha = 1) {
+  if (!pt) return;
+  ctx.save();
+  ctx.globalAlpha = clamp01Local(alpha);
+  ctx.beginPath();
+  ctx.arc(pt.x, pt.y, size * 1.15, 0, Math.PI * 2);
+  ctx.fillStyle = pal.isLight ? 'rgba(255, 253, 249, 0.82)' : 'rgba(20, 10, 8, 0.78)';
+  ctx.fill();
+  ctx.strokeStyle = hexAlpha(col, '99');
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(pt.x - size * 0.58, pt.y - size * 0.58);
+  ctx.lineTo(pt.x + size * 0.58, pt.y + size * 0.58);
+  ctx.moveTo(pt.x + size * 0.58, pt.y - size * 0.58);
+  ctx.lineTo(pt.x - size * 0.58, pt.y + size * 0.58);
+  ctx.strokeStyle = col;
+  ctx.lineWidth = 3.0;
+  ctx.lineCap = 'round';
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawRimTrail(ctx, cx, cy, R, curDeg, prevDeg, maxSpanDeg, col, reducedMotion = false) {
+  if (reducedMotion || !Number.isFinite(curDeg)) return;
+  let delta = prevDeg !== null && Number.isFinite(prevDeg) ? (curDeg - prevDeg) : 0;
+  while (delta > 180) delta -= 360;
+  while (delta < -180) delta += 360;
+  if (Math.abs(delta) < 0.35) return;
+  const dir = delta >= 0 ? 1 : -1;
+  const span = Math.min(maxSpanDeg, Math.max(8, Math.abs(delta) * 2.6));
+  const steps = 6;
+  ctx.save();
+  ctx.lineCap = 'round';
+  for (let i = 0; i < steps; i++) {
+    const f0 = i / steps;
+    const f1 = (i + 1) / steps;
+    const a0 = -degToRad(curDeg - dir * span * f0);
+    const a1 = -degToRad(curDeg - dir * span * f1);
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, a0, a1, dir > 0);
+    ctx.strokeStyle = col;
+    ctx.globalAlpha = 0.55 * (1 - f0 * 0.85);
+    ctx.lineWidth = 6.0 * (1 - f0 * 0.65);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function evalQuadBezier(p0, p1, p2, t) {
+  const mt = 1 - t;
+  return {
+    x: mt * mt * p0.x + 2 * mt * t * p1.x + t * t * p2.x,
+    y: mt * mt * p0.y + 2 * mt * t * p1.y + t * t * p2.y,
+  };
+}
+
+function drawAnimatedJumpComet(ctx, startPt, ctrlPt, endPt, col, progress, reducedMotion = false, pal = null) {
+  if (!startPt || !ctrlPt || !endPt) return;
+  const t = reducedMotion ? 1 : clamp01Local(progress);
+  ctx.save();
+  if (!pal || !pal.isLight) {
+    ctx.shadowColor = col;
+    ctx.shadowBlur = 10;
+  }
+  ctx.beginPath();
+  ctx.setLineDash([7, 5]);
+  ctx.moveTo(startPt.x, startPt.y);
+  ctx.quadraticCurveTo(ctrlPt.x, ctrlPt.y, endPt.x, endPt.y);
+  ctx.strokeStyle = hexAlpha(col, reducedMotion ? 'cc' : '77');
+  ctx.lineWidth = 2.8;
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  const endDir = Math.atan2(endPt.y - ctrlPt.y, endPt.x - ctrlPt.x);
+  drawArrowHead(ctx, endPt, endDir, 10, col);
+
+  if (!reducedMotion) {
+    const orbT = (t * 1.8) % 1;
+    const samples = 14;
+    ctx.beginPath();
+    for (let i = 0; i <= samples; i++) {
+      const s = Math.max(0, orbT - (samples - i) * 0.028);
+      const pt = evalQuadBezier(startPt, ctrlPt, endPt, s);
+      if (i === 0) ctx.moveTo(pt.x, pt.y);
+      else ctx.lineTo(pt.x, pt.y);
+    }
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 4.2;
+    ctx.lineCap = 'round';
+    ctx.globalAlpha = 0.92;
+    ctx.stroke();
+
+    const orb = evalQuadBezier(startPt, ctrlPt, endPt, orbT);
+    ctx.beginPath();
+    ctx.arc(orb.x, orb.y, 5.5, 0, Math.PI * 2);
+    ctx.fillStyle = pal && pal.isLight ? '#FFFFFF' : '#fff9ea';
+    ctx.fill();
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawTourDirectorOverlays(ctx, sub, computed, layoutCtx, tourCue, reducedMotion) {
+  if (!tourCue || !Array.isArray(tourCue.activeEffects) || tourCue.activeEffects.length === 0) return;
+  const { toScreen, cx, cy, R, pal, pulse, isCompact } = layoutCtx;
+  const O = toScreen(computed.O || { x: 0, y: 0 });
+  const prevP = tourCue.prevParams || {};
+  const phase = pulse * 0.85;
+
+  const getPrevAngleDeg = (target) => {
+    if (target === 'C') return prevP.cDeg;
+    if (target === 'D') return prevP.dDeg;
+    if (target === 'P') return prevP.pDeg;
+    return null;
+  };
+  const getCurAngleDeg = (target) => {
+    if (target === 'C') return computed.cDeg;
+    if (target === 'D') return computed.dDeg;
+    if (target === 'P') return computed.pDeg;
+    return null;
+  };
+
+  for (const fx of tourCue.activeEffects) {
+    const k = fx.kind;
+    const p = clamp01Local(fx.progress);
+    const u = clamp01Local(tourCue.localU || 0);
+
+    if (k === 'rim_trail') {
+      const col = getPalCol(pal, fx.col);
+      drawRimTrail(ctx, cx, cy, R, getCurAngleDeg(fx.target), getPrevAngleDeg(fx.target), fx.spanDeg || 26, col, reducedMotion);
+    } else if (k === 'spotlight_pt' && fx.target === 'O') {
+      drawPulseRing(ctx, O, 12, getPalCol(pal, fx.col || 'coral'), phase, reducedMotion, 2.8);
+    } else if (k === 'perp_build' && sub === 'perp') {
+      const A = toScreen(computed.A);
+      const B = toScreen(computed.B);
+      const M = toScreen(computed.M);
+      if (u < 0.28) {
+        const arcT = reducedMotion ? 1 : clamp01Local(u / 0.22);
+        drawArcStroke(ctx, cx, cy, R, 90, 360 * arcT, pal.gold, 3.8, pal.isLight ? 0 : 12);
+        const rT = reducedMotion ? 1 : clamp01Local((u - 0.08) / 0.16);
+        if (rT > 0.01) {
+          const tip = { x: O.x + (A.x - O.x) * rT, y: O.y + (A.y - O.y) * rT };
+          drawLine(ctx, O, tip, pal.gold, 3.8, [], pal.isLight ? 0 : 10);
+          if (rT < 1) drawDot(ctx, tip, 4.5, pal.gold, pal.bg, 1.2);
+        }
+      } else if (u < 0.54) {
+        const chordT = reducedMotion ? 1 : clamp01Local((u - 0.26) / 0.12);
+        const bTip = { x: A.x + (B.x - A.x) * chordT, y: A.y + (B.y - A.y) * chordT };
+        drawLine(ctx, A, bTip, pal.creamLine, 4.2, [], pal.isLight ? 0 : 9);
+        const dropT = reducedMotion ? 1 : clamp01Local((u - 0.34) / 0.14);
+        if (dropT > 0.01) {
+          const mTip = { x: O.x + (M.x - O.x) * dropT, y: O.y + (M.y - O.y) * dropT };
+          drawLine(ctx, O, mTip, pal.pink, 4.2, [], pal.isLight ? 0 : 12);
+          if (dropT < 1) drawDot(ctx, mTip, 5, pal.pink, pal.bg, 1.4);
+          else drawPulseRing(ctx, M, 9, pal.pink, phase, reducedMotion, 2.5);
+        }
+      } else if (u < 0.74) {
+        const pulseT = reducedMotion ? 0.5 : (u - 0.54) / 0.20;
+        drawLine(ctx, A, M, pal.mint, 4.5, [], pal.isLight ? 0 : 10);
+        drawLine(ctx, M, B, pal.mint, 4.5, [], pal.isLight ? 0 : 10);
+        drawPulseRing(ctx, { x: (A.x + M.x) / 2, y: (A.y + M.y) / 2 }, 7, pal.mint, pulseT * 2, reducedMotion, 2.2);
+        drawPulseRing(ctx, { x: (M.x + B.x) / 2, y: (M.y + B.y) / 2 }, 7, pal.mint, pulseT * 2, reducedMotion, 2.2);
+      } else {
+        const triAlpha = reducedMotion ? 0.22 : (0.16 + 0.08 * Math.sin(phase * 4));
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(O.x, O.y);
+        ctx.lineTo(M.x, M.y);
+        ctx.lineTo(A.x, A.y);
+        ctx.closePath();
+        ctx.fillStyle = hexAlpha(pal.gold, pal.isLight ? '30' : '2c');
+        ctx.globalAlpha = clamp01Local(triAlpha * 4);
+        ctx.fill();
+        ctx.globalAlpha = 0.92;
+        ctx.strokeStyle = pal.gold;
+        ctx.lineWidth = 3.6;
+        if (!pal.isLight) {
+          ctx.shadowColor = pal.gold;
+          ctx.shadowBlur = 10;
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+    } else if (k === 'perp_shift_arrow' && sub === 'perp') {
+      const P = toScreen(computed.P);
+      const dist = Math.hypot(P.x - O.x, P.y - O.y);
+      if (dist > 8) {
+        drawLine(ctx, O, P, pal.coral, 2.6, [5, 4], pal.isLight ? 0 : 6);
+        drawArrowHead(ctx, P, Math.atan2(P.y - O.y, P.x - O.x), 9, pal.coral);
+        drawPulseRing(ctx, P, 12, pal.coral, phase, reducedMotion, 2.2);
+      }
+    } else if (k === 'perp_off_split' && sub === 'perp' && computed.offCentre) {
+      const A = toScreen(computed.A);
+      const B = toScreen(computed.B);
+      const F = toScreen(computed.F);
+      const P = toScreen(computed.P);
+      drawLine(ctx, A, F, pal.coral, 4.6, [], pal.isLight ? 0 : 9);
+      drawLine(ctx, F, B, pal.amber, 4.6, [], pal.isLight ? 0 : 9);
+      drawPulseRing(ctx, O, 10, pal.mint, phase, reducedMotion, 2.1);
+      drawPulseRing(ctx, P, 12, pal.coral, phase + 0.35, reducedMotion, 2.3);
+    } else if (k === 'equal_orbit_trail' && sub === 'equal') {
+      drawRimTrail(ctx, cx, cy, R, computed.cDeg, prevP.chordC, 30, pal.mint, reducedMotion);
+      drawRimTrail(ctx, cx, cy, R, computed.dDeg, prevP.chordC !== undefined ? prevP.chordC + (computed.effSpan || 100) : null, 30, pal.mint, reducedMotion);
+    } else if (k === 'equal_dist_pulse' && sub === 'equal') {
+      const M1 = toScreen(computed.M1);
+      const M2 = toScreen(computed.M2);
+      drawLine(ctx, O, M1, pal.mint, 3.4, [], pal.isLight ? 0 : 8);
+      drawLine(ctx, O, M2, pal.mint, 3.4, [], pal.isLight ? 0 : 8);
+      drawPulseRing(ctx, M1, 8, pal.mint, phase, reducedMotion, 2.2);
+      drawPulseRing(ctx, M2, 8, pal.mint, phase + 0.25, reducedMotion, 2.2);
+    } else if (k === 'closer_chord_glow' && sub === 'equal') {
+      const C = toScreen(computed.C);
+      const D = toScreen(computed.D);
+      const M2 = toScreen(computed.M2);
+      drawLine(ctx, C, D, pal.amber, 4.6, [], pal.isLight ? 0 : 10);
+      drawPulseRing(ctx, M2, 8, pal.amber, phase, reducedMotion, 2.1);
+    } else if (k === 'equal_diameter_glow' && sub === 'equal') {
+      const C = toScreen(computed.C);
+      const D = toScreen(computed.D);
+      drawLine(ctx, C, D, pal.gold, 5.2, [], pal.isLight ? 0 : 14);
+      drawPulseRing(ctx, O, 13, pal.gold, phase, reducedMotion, 2.6);
+    } else if (k === 'centre_arc_pulse' && sub === 'centre') {
+      const pulseLw = reducedMotion ? 6.5 : (5.2 + 2.2 * Math.sin(phase * 5));
+      drawArcStroke(ctx, cx, cy, R, computed.subtStart, computed.subtSweep, pal.gold, pulseLw, pal.isLight ? 0 : 12);
+    } else if (k === 'reflex_inner_x' && sub === 'centre') {
+      const A = toScreen(computed.A);
+      const B = toScreen(computed.B);
+      const sInner = shortArcCCW(screenAngleDeg(O, A), screenAngleDeg(O, B));
+      const rIn = isCompact ? 26 : 44;
+      drawSectorScreen(ctx, O, rIn, sInner.start, sInner.sweep, hexAlpha(pal.coral, '30'), hexAlpha(pal.coral, 'aa'), 2.0);
+      const xPt = bisectPoint(O, A, B, isCompact ? 22 : 34);
+      const fade = reducedMotion ? 0.92 : (p < 0.85 ? 1 : clamp01Local((1 - p) / 0.15));
+      drawVectorCross(ctx, xPt, isCompact ? 8 : 11, pal.coral, pal, fade);
+    } else if (k === 'reflex_outer_sweep' && sub === 'centre') {
+      const sweepT = reducedMotion ? 1 : clamp01Local(p / 0.55);
+      drawArcStroke(ctx, cx, cy, R + 7, computed.subtStart, computed.subtSweep * sweepT, pal.gold, 3.6, pal.isLight ? 0 : 12);
+      drawSectorScreen(ctx, O, isCompact ? 22 : 42, computed.subtStart, computed.subtSweep * sweepT, hexAlpha(pal.gold, '20'), pal.gold, 2.6);
+    } else if (k === 'semi_diam_glow' && sub === 'semi') {
+      const A = toScreen(computed.A);
+      const B = toScreen(computed.B);
+      drawLine(ctx, A, B, pal.gold, 4.8, [], pal.isLight ? 0 : 12);
+      drawPulseRing(ctx, O, 10, pal.gold, phase, reducedMotion, 2.2);
+    } else if (k === 'semi_excl_pulse' && sub === 'semi') {
+      const A = toScreen(computed.A);
+      const B = toScreen(computed.B);
+      drawPulseRing(ctx, A, 10, pal.coral, phase, reducedMotion, 2.6);
+      drawPulseRing(ctx, B, 10, pal.coral, phase + 0.35, reducedMotion, 2.6);
+    } else if (k === 'same_twin_pulse' && sub === 'same') {
+      const C = toScreen(computed.C);
+      const D = toScreen(computed.D);
+      drawPulseRing(ctx, C, 12, pal.mint, phase, reducedMotion, 2.1);
+      drawPulseRing(ctx, D, 12, pal.cyan, phase, reducedMotion, 2.1);
+    } else if (k === 'same_chord_cross' && sub === 'same') {
+      const A = toScreen(computed.A);
+      const B = toScreen(computed.B);
+      drawLine(ctx, A, B, pal.coral, 4.4, [8, 5], pal.isLight ? 0 : 10);
+      drawRimTrail(ctx, cx, cy, R, computed.dDeg, prevP.dDeg, 36, pal.coral, reducedMotion);
+    } else if (k === 'same_opp_pulse' && sub === 'same') {
+      const C = toScreen(computed.C);
+      const D = toScreen(computed.D);
+      drawPulseRing(ctx, C, 13, pal.mint, phase, reducedMotion, 2.2);
+      drawPulseRing(ctx, D, 13, pal.coral, phase + 0.4, reducedMotion, 2.4);
+    } else if (k === 'cyclic_4pts_pulse' && sub === 'opp' && !computed.trapOABC) {
+      ['A', 'B', 'C', 'D'].forEach((id, idx) => {
+        drawPulseRing(ctx, toScreen(computed[id]), 11, pal.amber, phase + idx * 0.2, reducedMotion, 2.0);
+      });
+    } else if (k === 'opp_pair_pulse' && sub === 'opp' && !computed.trapOABC) {
+      const sPts = computed.orderedPts.map((pt) => toScreen(pt));
+      drawPulseRing(ctx, sPts[0], 13, pal.gold, phase, reducedMotion, 2.3);
+      drawPulseRing(ctx, sPts[2], 13, pal.gold, phase, reducedMotion, 2.3);
+    } else if (k === 'oabc_faux_link' && sub === 'opp' && computed.trapOABC) {
+      const B = toScreen(computed.B);
+      const fauxEnd = reducedMotion ? B : { x: O.x + (B.x - O.x) * Math.min(1, p * 1.4), y: O.y + (B.y - O.y) * Math.min(1, p * 1.4) };
+      drawLine(ctx, O, fauxEnd, pal.coral, 2.6, [6, 5], pal.isLight ? 0 : 8);
+    } else if (k === 'oabc_red_x' && sub === 'opp' && computed.trapOABC) {
+      const B = toScreen(computed.B);
+      drawLine(ctx, O, B, hexAlpha(pal.coral, 'aa'), 2.4, [6, 5]);
+      const tX = isCompact ? 0.40 : 0.46;
+      const midOB = { x: O.x + (B.x - O.x) * tX, y: O.y + (B.y - O.y) * tX };
+      drawVectorCross(ctx, midOB, isCompact ? 7.5 : 11, pal.coral, pal, 0.96);
+      drawPulseRing(ctx, O, 13, pal.coral, phase, reducedMotion, 2.8);
+      // Dashed radial gap arrow from O toward the rim away from B
+      const uGap = normVec(O.x - B.x, O.y - B.y, 0, 1);
+      const rimPt = { x: O.x + uGap.x * (R - 4), y: O.y + uGap.y * (R - 4) };
+      drawLine(ctx, O, rimPt, hexAlpha(pal.coral, 'cc'), 2.0, [4, 4]);
+      drawArrowHead(ctx, rimPt, Math.atan2(uGap.y, uGap.x), 8, pal.coral);
+    } else if (k === 'oabc_twice_glow' && sub === 'opp' && computed.trapOABC) {
+      const A = toScreen(computed.A);
+      const B = toScreen(computed.B);
+      const C = toScreen(computed.C);
+      drawLine(ctx, O, A, pal.gold, 4.0, [], pal.isLight ? 0 : 10);
+      drawLine(ctx, O, C, pal.gold, 4.0, [], pal.isLight ? 0 : 10);
+      drawPulseRing(ctx, B, 13, pal.cyan, phase, reducedMotion, 2.3);
+      drawPulseRing(ctx, O, 16, pal.gold, phase + 0.3, reducedMotion, 2.4);
+      drawRimTrail(ctx, cx, cy, R, computed.bDeg, prevP.bDeg, 24, pal.cyan, reducedMotion);
+    } else if (k === 'ext_ray_extend' && sub === 'ext') {
+      const B = toScreen(computed.B);
+      const C = toScreen(computed.C);
+      const E = toScreen(computed.E);
+      const E_d = clipRayToRect(C, E, layoutCtx.safeRect, 28);
+      const tip = reducedMotion ? E_d : { x: C.x + (E_d.x - C.x) * p, y: C.y + (E_d.y - C.y) * p };
+      drawLine(ctx, B, C, pal.orange, 3.6);
+      drawLine(ctx, C, tip, pal.gold, 4.0, [], pal.isLight ? 0 : 10);
+    } else if (k === 'ext_opp_link' && sub === 'ext') {
+      const A = toScreen(computed.A);
+      const B = toScreen(computed.B);
+      const C = toScreen(computed.C);
+      const D = toScreen(computed.D);
+      const E = toScreen(computed.E);
+      const pA = bisectPoint(A, B, D, isCompact ? 20 : 34);
+      const pC = bisectPoint(C, D, E, isCompact ? 20 : 34);
+      const ctrl = { x: (pA.x + pC.x) * 0.5, y: (pA.y + pC.y) * 0.5 - 24 };
+      drawAnimatedJumpComet(ctx, pC, ctrl, pA, pal.gold, p, reducedMotion, pal);
+    } else if (k === 'ext_adj_bridge' && sub === 'ext') {
+      const B = toScreen(computed.B);
+      const C = toScreen(computed.C);
+      const D = toScreen(computed.D);
+      const sAdj = shortArcCCW(screenAngleDeg(C, B), screenAngleDeg(C, D));
+      drawSectorScreen(ctx, C, isCompact ? 24 : 38, sAdj.start, sAdj.sweep, hexAlpha(pal.cyan, '30'), pal.cyan, 2.5);
+    } else if (k === 'concyclic_gap_warn' && sub === 'concyclic' && !computed.isConcyclic) {
+      const D = toScreen(computed.D);
+      const snapS = computed.snapD ? toScreen(computed.snapD) : null;
+      drawPulseRing(ctx, D, 13, pal.coral, phase, reducedMotion, 2.4);
+      if (snapS) {
+        drawLine(ctx, D, snapS, pal.coral, 2.4, [4, 4]);
+        drawArrowHead(ctx, snapS, Math.atan2(snapS.y - D.y, snapS.x - D.x), 8, pal.coral);
+      }
+    } else if (k === 'concyclic_shockwave' && sub === 'concyclic') {
+      const rippleR = reducedMotion ? R + 8 : (R + p * 30);
+      const rippleA = reducedMotion ? 0.55 : clamp01Local((1 - p) * 0.95);
+      ctx.save();
+      ctx.globalAlpha = rippleA;
+      ctx.beginPath();
+      ctx.arc(cx, cy, rippleR, 0, Math.PI * 2);
+      ctx.strokeStyle = pal.gold;
+      ctx.lineWidth = reducedMotion ? 3.0 : (5.0 * (1 - p * 0.55));
+      ctx.stroke();
+      ctx.restore();
+      drawArcStroke(ctx, cx, cy, R, 0, 360 * (reducedMotion ? 1 : clamp01Local(p * 1.4)), pal.mint, 4.4, pal.isLight ? 0 : 12);
+    } else if (k === 'concyclic_lock_glow' && sub === 'concyclic' && computed.isConcyclic) {
+      const D = toScreen(computed.D);
+      drawPulseRing(ctx, D, 13, pal.mint, phase, reducedMotion, 2.4);
+    } else if (k === 'rad_contact_ping' && sub === 'rad') {
+      drawPulseRing(ctx, toScreen(computed.P), 12, pal.violet, phase, reducedMotion, 2.6);
+    } else if (k === 'rad_90_pulse' && sub === 'rad') {
+      const P = toScreen(computed.P);
+      const T2 = toScreen(computed.T2);
+      drawRightAngle(ctx, P, O, T2, isCompact ? 13 : 18, pal.gold, 3.0);
+    } else if (k === 'kite_equal_pulse' && sub === 'kite') {
+      const A = toScreen(computed.A);
+      const B = toScreen(computed.B);
+      const K = toScreen(computed.K);
+      drawLine(ctx, A, K, pal.gold, 4.6, [], pal.isLight ? 0 : 10);
+      drawLine(ctx, B, K, pal.gold, 4.6, [], pal.isLight ? 0 : 10);
+    } else if (k === 'kite_90_flash' && sub === 'kite') {
+      const A = toScreen(computed.A);
+      const B = toScreen(computed.B);
+      const K = toScreen(computed.K);
+      drawRightAngle(ctx, A, O, K, isCompact ? 11 : 15, pal.gold, 3.0);
+      drawRightAngle(ctx, B, O, K, isCompact ? 11 : 15, pal.gold, 3.0);
+      drawPulseRing(ctx, A, 9, pal.gold, phase, reducedMotion, 2.0);
+      drawPulseRing(ctx, B, 9, pal.gold, phase, reducedMotion, 2.0);
+    } else if (k === 'kite_180_pulse' && sub === 'kite') {
+      const K = toScreen(computed.K);
+      drawPulseRing(ctx, O, 13, pal.gold, phase, reducedMotion, 2.4);
+      drawPulseRing(ctx, K, 13, pal.teal, phase, reducedMotion, 2.4);
+    } else if (k === 'alt_secant_trail' && sub === 'alt' && !computed.isAtLimit) {
+      const S = toScreen(computed.S);
+      const P = toScreen(computed.P);
+      const aS = normDeg(radToDeg(Math.atan2(-(S.y - cy), S.x - cx)));
+      const aP = normDeg(radToDeg(Math.atan2(-(P.y - cy), P.x - cx)));
+      const arc = shortArcCCW(aS, aP);
+      drawArcStroke(ctx, cx, cy, R, arc.start, arc.sweep, pal.cyan, 5.2, pal.isLight ? 0 : 12);
+      drawPulseRing(ctx, S, 11, pal.cyan, phase, reducedMotion, 2.2);
+    } else if (k === 'alt_tangent_lock' && sub === 'alt') {
+      const P = toScreen(computed.P);
+      drawPulseRing(ctx, P, 13, pal.gold, phase, reducedMotion, 2.8);
+    } else if (k === 'alt_jump_arrow' && sub === 'alt' && computed.isAtLimit) {
+      const P = toScreen(computed.P);
+      const Q = toScreen(computed.Q);
+      const Rpt = toScreen(computed.R);
+      const T_L = toScreen(computed.T_L);
+      const T_R = toScreen(computed.T_R);
+      const isRight = computed.side === 'right';
+      const tanIsRight = computed.activeTanSide === 'right';
+      const chordEnd = isRight ? Q : Rpt;
+      const tanRay = tanIsRight ? T_R : T_L;
+      const oppVert = isRight ? Rpt : Q;
+      const uOP = normVec(P.x - cx, P.y - cy, 0, 1);
+      const uPT = normVec(tanRay.x - P.x, tanRay.y - P.y, tanIsRight ? 1 : -1, 0);
+      const startPt = bisectPoint(P, tanRay, chordEnd, isCompact ? 20 : 36);
+      const endPt = bisectPoint(oppVert, P, chordEnd, isCompact ? 22 : 42);
+      const midPt = {
+        x: (startPt.x + endPt.x) * 0.5 + uPT.x * 16 + uOP.x * 8,
+        y: (startPt.y + endPt.y) * 0.5 + uPT.y * 16 + uOP.y * 8,
+      };
+      drawAnimatedJumpComet(ctx, startPt, midPt, endPt, pal.gold, p, reducedMotion, pal);
+      drawPulseRing(ctx, oppVert, 13, pal.gold, phase, reducedMotion, 2.2);
+    } else if (k === 'alt_wrong_adj_x' && sub === 'alt' && computed.isAtLimit) {
+      const P = toScreen(computed.P);
+      const Q = toScreen(computed.Q);
+      const Rpt = toScreen(computed.R);
+      const isRight = computed.side === 'right';
+      const adjVert = isRight ? Q : Rpt;
+      const oppVert = isRight ? Rpt : Q;
+      const xPt = bisectPoint(adjVert, P, oppVert, isCompact ? 22 : 34);
+      const fade = reducedMotion ? 0.90 : (p < 0.85 ? 1 : clamp01Local((1 - p) / 0.15));
+      drawVectorCross(ctx, xPt, isCompact ? 7.5 : 10, pal.coral, pal, fade);
+    }
+  }
+}
+
 export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
   const rect = canvas.getBoundingClientRect();
   const w = Math.max(240, rect.width || 600);
@@ -718,6 +1191,8 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
   const lang = state.lang === 'en' ? 'en' : 'zh-HK';
   const activeHandle = opts.activeHandle || null;
   const pulse = opts.pulseTime || 0;
+  const tourCue = opts.tourCue || null;
+  const reducedMotion = Boolean(opts.reducedMotion);
 
   drawBackground(ctx, w, h, pal);
 
@@ -955,10 +1430,21 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
         };
       }
     } else {
-      drawLine(ctx, O, M, col, 2.8, [], pal.isLight ? 0 : 7);
-      drawRightAngle(ctx, M, O, A, isCompact ? 10 : 13, col, 2.2);
-      drawTicks(ctx, A, M, 2, isCompact ? 10 : 13, col, 2.2);
-      drawTicks(ctx, M, B, 2, isCompact ? 10 : 13, col, 2.2);
+      const perpBuildFx = tourCue && Array.isArray(tourCue.activeEffects)
+        ? tourCue.activeEffects.find((fx) => fx.kind === 'perp_build')
+        : null;
+      const dimPerpBase = Boolean(perpBuildFx && !reducedMotion && (tourCue.localU || 0) < 0.34);
+      const dimTicks = Boolean(perpBuildFx && !reducedMotion && (tourCue.localU || 0) < 0.54);
+      if (dimPerpBase) {
+        drawLine(ctx, O, M, hexAlpha(col, '28'), 1.8, [4, 4]);
+      } else {
+        drawLine(ctx, O, M, col, 2.8, [], pal.isLight ? 0 : 7);
+        drawRightAngle(ctx, M, O, A, isCompact ? 10 : 13, col, 2.2);
+      }
+      if (!dimTicks) {
+        drawTicks(ctx, A, M, 2, isCompact ? 10 : 13, col, 2.2);
+        drawTicks(ctx, M, B, 2, isCompact ? 10 : 13, col, 2.2);
+      }
       drawDot(ctx, M, 4.8, col, pal.bg, 1.4);
       annot.addPointObstacle(M.x, M.y, 7, 'M', false);
 
@@ -2423,6 +2909,11 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
     });
     addRadVert('Q', Q, 'Q', pal.ink, 'Q');
     addRadVert('R', Rpt, 'R', pal.ink, 'R');
+  }
+
+  // Vector-only Tour Director Overlays (zero fillText; drawn cleanly below pills/labels)
+  if (tourCue) {
+    drawTourDirectorOverlays(ctx, sub, computed, { toScreen, cx, cy, R, pal, pulse, isCompact, safeRect }, tourCue, reducedMotion);
   }
 
   // Reserve top banner obstacle BEFORE resolving annotations so nothing ever touches it

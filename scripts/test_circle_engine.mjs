@@ -519,6 +519,106 @@ t('CIR-055', 'sameSegment, semicircle, tangentRadius & tangentKite full-domain s
   }
 });
 
+// Tour Audio-Visual Sync Verification (CIR-056 .. CIR-060)
+const fsMod = await import('node:fs');
+const tour = await import(pathToFileURL(path.join(__dirname, '..', 'src', 'storyTour.js')).href);
+const manifestJson = JSON.parse(fsMod.readFileSync(path.join(__dirname, '..', 'audio', 'manifest.json'), 'utf8'));
+tour.applyAudioManifestTimings(manifestJson);
+
+function sampleBeatU(beatId, u, lang = 'zh-HK') {
+  const tl = tour.getTourTimeline(lang);
+  const entry = tl.entries.find((e) => e.beat.id === beatId);
+  assert.ok(entry, `Beat ${beatId} missing`);
+  const t = entry.startMs + (entry.endMs - entry.startMs) * u;
+  return tour.getBeatAtMs(t, lang);
+}
+
+t('CIR-056', 'All 16 tour beats have monotonic keyframes, bilingual clauses, and EN Station 1 opening', () => {
+  assert.equal(tour.TOUR_BEATS.length, 16);
+  for (const b of tour.TOUR_BEATS) {
+    assert.ok(Array.isArray(b.keyframes) && b.keyframes.length >= 2, `${b.id} keyframes`);
+    for (let i = 1; i < b.keyframes.length; i++) {
+      assert.ok(b.keyframes[i].u >= b.keyframes[i - 1].u, `${b.id} non-monotonic keyframe`);
+    }
+    assert.ok(b.keyframes[0].u === 0 && b.keyframes[b.keyframes.length - 1].u === 1, `${b.id} endpoints`);
+    for (const lg of ['zh', 'en']) {
+      assert.ok(Array.isArray(b.clauses?.[lg]) && b.clauses[lg].length >= 2, `${b.id} clauses.${lg}`);
+      for (const cl of b.clauses[lg]) assert.ok(cl.text && cl.text.trim().length > 0, `${b.id} empty clause`);
+    }
+  }
+  assert.ok(sampleBeatU('c0-1', 0.02, 'en').captionText.includes('Station 1'), 'c0-1 EN clause 0 must mention Station 1');
+});
+
+t('CIR-057', 'Station 1 sync lockpoints (c0-1 perp_build, c0-2 AF=6/FB=2, c0-4 diameter)', () => {
+  const f1 = sampleBeatU('c0-1', 0.40);
+  assert.ok(f1.activeEffects.some((e) => e.kind === 'perp_build'));
+
+  const f2 = sampleBeatU('c0-2', 0.55);
+  const p2 = eng.solveChordPerp({ ...f2.params, offCentre: f2.flags.offCentre });
+  approx(p2.distAF, 6.0, 0.02, 'c0-2 AF');
+  approx(p2.distFB, 2.0, 0.02, 'c0-2 FB');
+
+  const f4 = sampleBeatU('c0-4', 0.90);
+  const p4 = eng.solveEqualChords({ ...f4.params, lockEqual: f4.flags.lockEqual });
+  approx(p4.effSpan, 180, 0.05, 'c0-4 diameter span');
+  approx(p4.d2, 0.0, 0.02, 'c0-4 diameter d2');
+});
+
+t('CIR-058', 'Station 2 sync lockpoints (c1-1 arrow+overlap, c1-2 reflex 125/250, c1-4 same→opp)', () => {
+  const shapes = new Set();
+  for (let u = 0; u <= 1.0; u += 0.05) {
+    const f = sampleBeatU('c1-1', u);
+    shapes.add(eng.solveCentreAngle(f.params).shapeKind);
+  }
+  assert.ok(shapes.has('arrow') && shapes.has('overlap'), `c1-1 shapes=${[...shapes]}`);
+
+  const f12 = sampleBeatU('c1-2', 0.50);
+  const r12 = eng.solveCentreAngle(f12.params);
+  assert.equal(r12.isReflex, true);
+  approx(r12.inscribedDeg, 125, 0.1);
+  approx(r12.centralDeg, 250, 0.1);
+  assert.ok(f12.activeEffects.some((e) => e.kind === 'reflex_inner_x'));
+
+  const f14a = sampleBeatU('c1-4', 0.35);
+  const r14a = eng.solveSameSegment(f14a.params);
+  assert.equal(r14a.sameArc, true);
+  approx(r14a.angleC, 52, 0.1);
+
+  const f14b = sampleBeatU('c1-4', 0.80);
+  const r14b = eng.solveSameSegment(f14b.params);
+  assert.equal(r14b.sameArc, false);
+  approx(r14b.sumDeg, 180, 0.1);
+});
+
+t('CIR-059', 'Station 3 sync lockpoints (c2-2 OABC invariant, c2-4 non-concyclic→snap)', () => {
+  const f22 = sampleBeatU('c2-2', 0.84);
+  assert.ok(Math.abs(f22.params.bDeg - 75) > 20, 'c2-2 B should animate on major arc');
+  const r22 = eng.solveCyclicQuad({ ...f22.params, trapOABC: f22.flags.trapOABC });
+  approx(r22.angleB, 70, 0.1);
+  approx(r22.interiorAOC, 140, 0.1);
+
+  const f24a = sampleBeatU('c2-4', 0.30);
+  assert.equal(eng.solveConcyclicTest(f24a.params).isConcyclic, false);
+  const f24b = sampleBeatU('c2-4', 0.65);
+  assert.equal(eng.solveConcyclicTest(f24b.params).isConcyclic, true);
+  assert.ok(f24b.activeEffects.some((e) => e.kind === 'concyclic_shockwave'));
+});
+
+t('CIR-060', 'Station 4 sync lockpoints (c3-3 limit 0→1, c3-4 side flip + jump + rotate P)', () => {
+  const f33a = sampleBeatU('c3-3', 0.15);
+  assert.equal(eng.solveAltSegment({ ...f33a.params, side: f33a.flags.side }).isAtLimit, false);
+  const f33b = sampleBeatU('c3-3', 0.80);
+  assert.equal(eng.solveAltSegment({ ...f33b.params, side: f33b.flags.side }).isAtLimit, true);
+
+  const f34a = sampleBeatU('c3-4', 0.20);
+  const f34b = sampleBeatU('c3-4', 0.50);
+  const f34c = sampleBeatU('c3-4', 0.88);
+  assert.equal(f34a.flags.side, 'right');
+  assert.equal(f34b.flags.side, 'left');
+  assert.ok(f34b.activeEffects.some((e) => e.kind === 'alt_jump_arrow'));
+  assert.ok(Math.abs(f34c.params.pDeg - 270) > 20, 'c3-4 P must rotate during outro');
+});
+
 let passed = 0;
 let failed = 0;
 for (const tc of tests) {

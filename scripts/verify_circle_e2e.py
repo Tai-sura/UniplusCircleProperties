@@ -997,12 +997,74 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
         if not end_st["tourCompleted"]:
             errors.append(f"{browser_name}/tour: expected non-looping tourCompleted=true at end, got {end_st}")
 
+        # Tour active director state, KPI pulse, clause swap & chapter banner assertions
+        tpage.evaluate("() => { window.__sim.setTheme('dark'); window.__sim.seekTourMs(500, false); }")
+        tpage.wait_for_timeout(80)
+        ch0 = tpage.evaluate("""() => ({
+            dir: window.__sim.getTourDirectorState(),
+            hidden: document.getElementById('tour-chapter-pill')?.hidden,
+            txt: document.getElementById('tour-chapter-pill')?.textContent || '',
+        })""")
+        if not ch0["dir"] or not ch0["dir"]["chapterVisible"] or ch0["hidden"] or "1" not in ch0["txt"]:
+            errors.append(f"{browser_name}/tour: chapter banner did not show at station start: {ch0}")
+
+        tpage.evaluate("() => window.__sim.seekTourMs(5000, false)")
+        tpage.wait_for_timeout(60)
+        ch1 = tpage.evaluate("() => ({ dir: window.__sim.getTourDirectorState(), hidden: document.getElementById('tour-chapter-pill')?.hidden })")
+        if ch1["dir"]["chapterVisible"] or not ch1["hidden"]:
+            errors.append(f"{browser_name}/tour: chapter banner did not hide after intro: {ch1}")
+
+        # Clause transition check within c1-2 (76.03s .. 90.95s)
+        tpage.evaluate("() => window.__sim.seekTourMs(77500, false)")
+        tpage.wait_for_timeout(50)
+        c12_a = tpage.evaluate("() => ({ cap: document.getElementById('ui-tour-caption')?.textContent || '', dir: window.__sim.getTourDirectorState(), pulseN: document.querySelectorAll('#metric-grid .metric-box.tour-pulse').length })")
+        tpage.evaluate("() => window.__sim.seekTourMs(88500, false)")
+        tpage.wait_for_timeout(50)
+        c12_b = tpage.evaluate("() => ({ cap: document.getElementById('ui-tour-caption')?.textContent || '', dir: window.__sim.getTourDirectorState(), pulseN: document.querySelectorAll('#metric-grid .metric-box.tour-pulse').length })")
+        if c12_a["cap"] == c12_b["cap"] or c12_a["dir"]["clauseIndex"] == c12_b["dir"]["clauseIndex"]:
+            errors.append(f"{browser_name}/tour: clause did not advance inside c1-2: a={c12_a} b={c12_b}")
+        if c12_b["pulseN"] < 1:
+            errors.append(f"{browser_name}/tour: expected KPI .tour-pulse active in c1-2: {c12_b}")
+
+        # Verify reduced-motion renders dynamic tour frames cleanly with zero errors
+        rm_ctx = browser.new_context(viewport={"width": 1280, "height": 800}, reduced_motion="reduce", color_scheme="dark")
+        rm_page = rm_ctx.new_page()
+        rm_errs: list[str] = []
+        rm_page.on("pageerror", lambda e: rm_errs.append(str(e)))
+        rm_page.goto(f"{base_url}/", wait_until="domcontentloaded")
+        rm_page.wait_for_function("() => window.__ready === true", timeout=15000)
+        rm_page.wait_for_function("() => window.__sim.getAudioState().manifestLoaded === true", timeout=10000)
+        rm_page.evaluate("() => { window.__sim.seekTourMs(174860, false); window.__sim.seekTourMs(238070, false); }")
+        rm_page.wait_for_timeout(80)
+        if rm_errs or not rm_page.evaluate("() => window.__sim.getTourDirectorState()?.activeEffects?.length > 0"):
+            errors.append(f"{browser_name}/tour: reduced-motion failed errs={rm_errs}")
+        rm_ctx.close()
+
         if t_console_errs or t_page_errs or t_failed_reqs:
             errors.append(f"{browser_name}/tour: runtime errors c={t_console_errs} p={t_page_errs} r={t_failed_reqs}")
         tctx.close()
 
-        # Tour active zero-overlap check across Desktop, Mobile & Landscape
-        tour_sample_fracs = [("c0-2", 0.09), ("c1-2", 0.34), ("c2-2", 0.59), ("c3-3", 0.84)]
+        # Tour active zero-overlap check across 8 dynamic keyframes on Desktop, Mobile & Landscape
+        tour_sample_ms = [
+            ("c0-1", 14740),
+            ("c0-2", 26730),
+            ("c1-2", 84230),
+            ("c1-4", 113730),
+            ("c2-2", 141600),
+            ("c2-4", 174860),
+            ("c3-3", 220580),
+            ("c3-4", 238070),
+        ]
+        tour_shot_map = {
+            ("desktop", "c0-1"): "desktop_tour_c0_1_build.png",
+            ("desktop", "c1-2"): "desktop_tour_c1_2_reflex.png",
+            ("desktop", "c2-2"): "desktop_tour_c2_2_oabc.png",
+            ("desktop", "c2-4"): "desktop_tour_c2_4_snap.png",
+            ("desktop", "c3-4"): "desktop_tour_c3_4_jump.png",
+            ("mobile", "c2-2"): "mobile_tour_s3.png",
+            ("mobile", "c1-2"): "mobile_tour_c1_2.png",
+            ("mobile", "c3-4"): "mobile_tour_c3_4.png",
+        }
         for vp_name, vp_sz in [
             ("desktop", {"width": 1440, "height": 900}),
             ("mobile", {"width": 390, "height": 844}),
@@ -1014,15 +1076,15 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
             ov_page.goto(f"{base_url}/", wait_until="domcontentloaded")
             ov_page.wait_for_function("() => window.__ready === true", timeout=15000)
             ov_page.wait_for_function("() => window.__sim.getAudioState().manifestLoaded === true", timeout=10000)
-            for bcode, frac in tour_sample_fracs:
-                ov_page.evaluate(f"() => {{ const t = window.__sim.getState().tourTotalMs; window.__sim.seekTourMs(t * {frac}, false); }}")
+            for bcode, ms in tour_sample_ms:
+                ov_page.evaluate(f"() => window.__sim.seekTourMs({ms}, false)")
                 ov_page.wait_for_timeout(60)
                 tinfo = ov_page.evaluate("""() => {
                     const cv = document.getElementById('main-canvas');
                     const cr = cv.getBoundingClientRect();
                     const labels = window.__canvasLabels || [];
                     const handles = (window.__sim.getMetrics().handles) || [];
-                    const sels = ['#stage-tele', '.hud', '#stage-zoom', '#stage-mascot', '#reason-bar', '.stage-scale'];
+                    const sels = ['#stage-tele', '.hud', '#tour-chapter-pill', '#stage-zoom', '#stage-mascot', '#reason-bar', '.stage-scale'];
                     const overlays = [];
                     for (const sel of sels) {
                         const el = document.querySelector(sel);
@@ -1033,8 +1095,11 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
                         if (r.width <= 0 || r.height <= 0) continue;
                         overlays.push({ sel, left: r.left - cr.left, top: r.top - cr.top, right: r.right - cr.left, bottom: r.bottom - cr.top });
                     }
-                    return { cw: cr.width, ch: cr.height, labels, handles, overlays };
+                    const dir = window.__sim.getTourDirectorState();
+                    return { cw: cr.width, ch: cr.height, labels, handles, overlays, dir };
                 }""")
+                if not tinfo["dir"] or not tinfo["dir"]["activeEffects"]:
+                    errors.append(f"{browser_name}/tour-director[{vp_name}/{bcode}]: no active effects {tinfo['dir']}")
                 for lb in tinfo["labels"]:
                     for ovl in tinfo["overlays"]:
                         area = check_ov(lb, ovl)
@@ -1045,9 +1110,8 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
                     for h in tinfo["handles"]:
                         if h["y"] + 8 > reason_ovl["top"]:
                             errors.append(f"{browser_name}/tour-handle-occluded[{vp_name}/{bcode}]: handle:{h['id']} y={h['y']:.1f} dips into #reason-bar top={reason_ovl['top']:.1f}")
-                if shots_dir and browser_name == "chromium" and vp_name == "mobile" and bcode in ("c2-2", "c1-2"):
-                    fname = "mobile_tour_s3.png" if bcode == "c2-2" else "mobile_tour_c1_2.png"
-                    ov_page.screenshot(path=str(shots_dir / fname))
+                if shots_dir and browser_name == "chromium" and (vp_name, bcode) in tour_shot_map:
+                    ov_page.screenshot(path=str(shots_dir / tour_shot_map[(vp_name, bcode)]))
             ov_ctx.close()
 
         # Verify standalone voice-review.html

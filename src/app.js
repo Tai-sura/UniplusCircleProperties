@@ -62,6 +62,7 @@ import {
   getBeatAtMs,
   getBeatStartMs,
   getTourScriptManifest,
+  sampleKeyframes,
 } from './storyTour.js';
 
 const DEFAULT_PARAMS = {
@@ -193,6 +194,9 @@ let demoLastTs = 0;
 let tourRaf = null;
 let tourLastTs = 0;
 let lastBeatIndex = -1;
+let lastTourFrame = null;
+let lastClauseKey = '';
+let lastMascotAnimKey = '';
 let activeAudioStation = -1;
 let waitFrozenSince = 0;
 let scrubWasPlaying = false;
@@ -704,6 +708,11 @@ function renderReasonBar(comp) {
   if (title) title.textContent = `${tUi(L, `station${state.station}`)}：${tUi(L, `sub_${state.sub}`)}`;
   if (info) info.textContent = `${tUi(L, 'lblStationInfo').replace('{i}', String(state.station + 1))} · ${tUi(L, `sub_${state.sub}`)}`;
 
+  const reasonBar = document.getElementById('reason-bar');
+  if (reasonBar) {
+    reasonBar.classList.toggle('tour-reason-pulse', Boolean(state.tourActive && lastTourFrame?.kpiPulse?.reason));
+  }
+
   const mascot = document.getElementById('stage-mascot');
   if (mascot) {
     let wantSrc = isTrap
@@ -712,17 +721,31 @@ function renderReasonBar(comp) {
         ? MASCOT_MAP.victory
         : MASCOT_MAP.idle;
     if (state.tourActive) {
-      const info = getBeatAtMs(state.tourElapsedMs, state.lang);
-      if (info?.beat?.mascot && MASCOT_MAP[info.beat.mascot]) {
-        wantSrc = MASCOT_MAP[info.beat.mascot];
+      const info = lastTourFrame || getBeatAtMs(state.tourElapsedMs, state.lang);
+      const moodKey = info?.mascotMood || info?.beat?.mascot;
+      if (moodKey && MASCOT_MAP[moodKey]) {
+        wantSrc = MASCOT_MAP[moodKey];
       }
+      const anim = info?.mascotAnim || '';
+      const animKey = `${info?.beat?.id || ''}:${anim}:${moodKey || ''}`;
+      if (anim && animKey !== lastMascotAnimKey) {
+        lastMascotAnimKey = animKey;
+        mascot.classList.remove('mascot-pop', 'mascot-warn');
+        void mascot.offsetWidth;
+        mascot.classList.add(anim === 'warn' ? 'mascot-warn' : 'mascot-pop');
+      } else if (!anim) {
+        lastMascotAnimKey = animKey;
+        mascot.classList.remove('mascot-pop', 'mascot-warn');
+      }
+    } else {
+      mascot.classList.remove('mascot-pop', 'mascot-warn');
     }
     if (mascot.getAttribute('src') !== wantSrc) mascot.setAttribute('src', wantSrc);
   }
 }
 
-function metricHtml(lbl, val, cls = '') {
-  return `<div class="metric-box"><div class="metric-lbl">${lbl}</div><div class="metric-val ${cls}">${val}</div></div>`;
+function metricHtml(lbl, val, cls = '', pulse = false) {
+  return `<div class="metric-box${pulse ? ' tour-pulse' : ''}"><div class="metric-lbl">${lbl}</div><div class="metric-val ${cls}">${val}</div></div>`;
 }
 
 function sliderCardHtml(id, lbl, valId, valText, min, max, step, val) {
@@ -1159,6 +1182,13 @@ function updateReadoutsAndValues(comp) {
   if (fHtml) form.innerHTML = fHtml;
   else form.textContent = fText;
 
+  const activeKpiSet = new Set(state.tourActive && lastTourFrame?.kpiPulse?.indices ? lastTourFrame.kpiPulse.indices : []);
+  const formulaPulse = Boolean(state.tourActive && lastTourFrame?.kpiPulse?.formula);
+  grid.querySelectorAll('.metric-box').forEach((el, idx) => {
+    el.classList.toggle('tour-pulse', activeKpiSet.has(idx));
+  });
+  form.classList.toggle('tour-pulse', formulaPulse);
+
   if (state.mobileTeleOpen) {
     const mTele = document.getElementById('mobile-telemetry');
     const stEl = document.getElementById('ui-reason-status');
@@ -1171,7 +1201,10 @@ function updateReadoutsAndValues(comp) {
           <span class="reason-status${stCls}">${stTxt}</span>
         </div>
         <div class="mtele-grid">${mHtml}</div>
-        <div class="mtele-formula" style="margin-top:6px;">${fHtml || fText || ''}</div>`;
+        <div class="mtele-formula${formulaPulse ? ' tour-pulse' : ''}" style="margin-top:6px;">${fHtml || fText || ''}</div>`;
+      mTele.querySelectorAll('.metric-box').forEach((el, idx) => {
+        el.classList.toggle('tour-pulse', activeKpiSet.has(idx));
+      });
     }
   }
   updateDemoProgressUI();
@@ -1187,7 +1220,7 @@ function markExplored() {
   persist();
 }
 
-const STAGE_OBSTACLE_SELECTORS = ['#stage-tele', '.hud', '#stage-zoom', '#stage-mascot', '#reason-bar', '.stage-scale'];
+const STAGE_OBSTACLE_SELECTORS = ['#stage-tele', '.hud', '#tour-chapter-pill', '#stage-zoom', '#stage-mascot', '#reason-bar', '.stage-scale'];
 
 function getStageDomObstacles() {
   const cr = canvas.getBoundingClientRect();
@@ -1215,6 +1248,11 @@ function drawCanvasOnly() {
   lastComputed = computeCurrent();
   renderReasonBar(lastComputed);
   const isWide = window.innerWidth >= 860;
+  const reducedMotion = Boolean(
+    typeof window !== 'undefined' &&
+    window.matchMedia &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
   lastLayout = renderMainCanvas(canvas, ctx, state, lastComputed, {
     activeHandle,
     pulseTime: performance.now() / 1000,
@@ -1222,6 +1260,8 @@ function drawCanvasOnly() {
     hasFloatingTele: isWide && !state.theatre,
     hasMascot: isWide && !state.theatre,
     domObstacles: getStageDomObstacles(),
+    tourCue: state.tourActive ? lastTourFrame : null,
+    reducedMotion,
   });
 }
 
@@ -1296,8 +1336,24 @@ function exitTour(restoreSnapshot = false) {
   state.tourCompleted = false;
   state.demoPlaying = false;
   lastBeatIndex = -1;
+  lastTourFrame = null;
+  lastClauseKey = '';
+  lastMascotAnimKey = '';
   const cap = document.getElementById('ui-tour-caption');
-  if (cap) cap.textContent = '';
+  if (cap) {
+    cap.textContent = '';
+    cap.classList.remove('clause-swap');
+  }
+  const chPill = document.getElementById('tour-chapter-pill');
+  if (chPill) {
+    chPill.hidden = true;
+    chPill.textContent = '';
+    chPill.style.opacity = '0';
+  }
+  const reasonBar = document.getElementById('reason-bar');
+  if (reasonBar) reasonBar.classList.remove('tour-reason-pulse');
+  const mascot = document.getElementById('stage-mascot');
+  if (mascot) mascot.classList.remove('mascot-pop', 'mascot-warn');
   document.body.dataset.tour = '0';
   if (wasActive && restoreSnapshot) {
     const snap = stateStack.pop('tour');
@@ -1331,7 +1387,16 @@ function applyTourFrame(elapsedMs, forceFull = false) {
   state.demoProgress = totalMs > 0 ? clamp((clampedMs / totalMs) * 100, 0, 100) : 0;
 
   const info = getBeatAtMs(clampedMs, L);
-  const { beat, index, ease } = info;
+  const { beat, index } = info;
+  info.prevParams = sampleKeyframes(
+    beat.keyframes || [
+      { u: 0, params: beat.from || {}, flags: beat.flags || {} },
+      { u: 1, params: beat.to || beat.from || {}, flags: beat.flags || {} },
+    ],
+    Math.max(0, info.localU - 0.035)
+  ).params;
+  lastTourFrame = info;
+
   const stationChanged = state.station !== beat.station;
   const subChanged = state.sub !== beat.sub;
   let flagChanged = false;
@@ -1339,26 +1404,43 @@ function applyTourFrame(elapsedMs, forceFull = false) {
   state.station = beat.station;
   state.sub = beat.sub;
   state.activePreset = null;
-  if (beat.flags) {
-    for (const [fk, fv] of Object.entries(beat.flags)) {
+  if (info.flags) {
+    for (const [fk, fv] of Object.entries(info.flags)) {
       if (state[fk] !== fv) {
         state[fk] = fv;
         flagChanged = true;
       }
     }
   }
-  if (beat.from) {
-    for (const [k, v0] of Object.entries(beat.from)) {
-      if (beat.to && beat.to[k] !== undefined) {
-        state[k] = v0 + (beat.to[k] - v0) * ease;
-      } else {
-        state[k] = v0;
-      }
+  if (info.params) {
+    for (const [k, v] of Object.entries(info.params)) {
+      if (v !== undefined) state[k] = v;
     }
   }
 
   const cap = document.getElementById('ui-tour-caption');
-  if (cap) cap.innerHTML = formatTourCaptionHtml(beat.subText[L === 'en' ? 'en' : 'zh']);
+  const clauseKey = `${beat.id}:${info.clauseIndex}:${L}`;
+  if (cap && clauseKey !== lastClauseKey) {
+    lastClauseKey = clauseKey;
+    cap.innerHTML = formatTourCaptionHtml(info.captionText);
+    cap.classList.remove('clause-swap');
+    void cap.offsetWidth;
+    cap.classList.add('clause-swap');
+  }
+
+  const chPill = document.getElementById('tour-chapter-pill');
+  if (chPill) {
+    const cb = info.chapterBanner;
+    if (cb && cb.visible && cb.alpha > 0.01) {
+      const txt = `${tUi(L, 'stationPrefix').replace('{n}', String(cb.stationIdx + 1))} · ${tUi(L, `station${cb.stationIdx}`)}`;
+      if (chPill.textContent !== txt) chPill.textContent = txt;
+      chPill.style.opacity = cb.alpha.toFixed(3);
+      chPill.hidden = false;
+    } else {
+      chPill.hidden = true;
+      chPill.style.opacity = '0';
+    }
+  }
 
   if (stationChanged) {
     upgradeMastery(state.mastery, `s${beat.station}`, 'visited');
@@ -2462,6 +2544,15 @@ window.__sim = {
   setVoiceEnabled: (on) => setVoiceEnabled(on),
   getAudioState: () => tourAudio.getAudioState(),
   getTourScriptManifest: () => getTourScriptManifest(),
+  getTourDirectorState: () => (state.tourActive && lastTourFrame ? {
+    beatId: lastTourFrame.beat.id,
+    localU: lastTourFrame.localU,
+    clauseIndex: lastTourFrame.clauseIndex,
+    activeEffects: lastTourFrame.activeEffects.map((e) => e.kind),
+    kpiPulse: lastTourFrame.kpiPulse,
+    chapterVisible: Boolean(lastTourFrame.chapterBanner?.visible && lastTourFrame.chapterBanner.alpha > 0.01),
+    mascotMood: lastTourFrame.mascotMood,
+  } : null),
   openCheatSheet: (on) => openCheatSheet(Boolean(on)),
   openQuiz: (on, tab) => openQuiz(Boolean(on), tab),
   openDrawer: (on, tab) => openDrawer(Boolean(on), tab),
