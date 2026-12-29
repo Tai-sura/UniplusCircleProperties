@@ -34,6 +34,8 @@ export class TourAudioEngine {
     this.loadNonce = 0;
     this.autoplayBlocked = false;
     this.lastError = null;
+    this._blobFallbackUsed = new Set();
+    this._lastRequestedStartSec = 0;
     this._boundEnded = null;
     this._boundWaiting = null;
     this._boundPlaying = null;
@@ -118,7 +120,9 @@ export class TourAudioEngine {
   preloadStation(lang, stationIdx) {
     const entry = this.getTrackEntry(lang, stationIdx);
     if (!entry || !entry.outFile) return;
-    this.preloadAudio(`./${entry.outFile}`).catch(() => {});
+    const src = `./${entry.outFile}`;
+    if (this._blobFallbackUsed.has(src)) return;
+    this.preloadAudio(src).catch(() => {});
   }
 
   _ensureAudioElement() {
@@ -142,6 +146,31 @@ export class TourAudioEngine {
     };
     this._boundError = () => {
       if (el.error && el.error.code === 1) return; // Ignore benign MEDIA_ERR_ABORTED on rapid pause/seek
+      const currentSrc = el.currentSrc || el.src || '';
+      const metaSrc = this.tourAudioMeta.src;
+      if (
+        el.error &&
+        el.error.code === 4 &&
+        metaSrc &&
+        currentSrc.startsWith('blob:') &&
+        !this._blobFallbackUsed.has(metaSrc)
+      ) {
+        this._blobFallbackUsed.add(metaSrc);
+        const resumePlay =
+          this.state === AUDIO_STATES.PLAYING ||
+          this.state === AUDIO_STATES.LOADING ||
+          this.state === AUDIO_STATES.BUFFERING;
+        const targetSec =
+          el.readyState >= 1 && Number.isFinite(el.currentTime)
+            ? el.currentTime
+            : this._lastRequestedStartSec || 0;
+        const retryNonce = ++this.loadNonce;
+        this.lastError = null;
+        el.src = metaSrc;
+        el.playbackRate = this.playbackRate;
+        this._seekAndMaybePlay(targetSec, resumePlay, retryNonce);
+        return;
+      }
       this.lastError = el.error ? `media-error-${el.error.code}` : 'media-error';
       this._setState(AUDIO_STATES.ERROR);
     };
@@ -176,16 +205,21 @@ export class TourAudioEngine {
 
     this.lastError = null;
     this.autoplayBlocked = false;
+    this._lastRequestedStartSec = Math.max(0, Number(startSec) || 0);
     this._setState(AUDIO_STATES.LOADING);
 
-    let blobUrl;
-    try {
-      blobUrl = await this.preloadAudio(src);
-    } catch (err) {
-      if (myNonce !== this.loadNonce) return false;
-      this.lastError = String(err?.message || err);
-      this._setState(AUDIO_STATES.ERROR);
-      return false;
+    let targetUrl;
+    if (this._blobFallbackUsed.has(src)) {
+      targetUrl = src;
+    } else {
+      try {
+        targetUrl = await this.preloadAudio(src);
+      } catch (err) {
+        if (myNonce !== this.loadNonce) return false;
+        this.lastError = String(err?.message || err);
+        this._setState(AUDIO_STATES.ERROR);
+        return false;
+      }
     }
     if (myNonce !== this.loadNonce) return false;
 
@@ -196,8 +230,8 @@ export class TourAudioEngine {
       // Ignore
     }
     this.tourAudioMeta = { stationIdx, lang, src };
-    if (el.src !== blobUrl || el.error) {
-      el.src = blobUrl;
+    if (el.src !== targetUrl || el.error) {
+      el.src = targetUrl;
     }
     el.playbackRate = this.playbackRate;
 
@@ -207,6 +241,7 @@ export class TourAudioEngine {
   async _seekAndMaybePlay(targetSec, autoPlay, myNonce) {
     const el = this._ensureAudioElement();
     const clampedSec = Math.max(0, Number(targetSec) || 0);
+    this._lastRequestedStartSec = clampedSec;
 
     // Prevent 0:00 flash when jumping into a track before metadata is ready
     if (el.readyState < 1) {

@@ -534,19 +534,8 @@ def inspect_mp3_frames(mp3_bytes: bytes) -> dict:
     }
 
 
-def decode_and_verify_mp3(mp3_path: Path, min_duration_sec: float = 0.8) -> dict:
+def decode_mp3_to_48k(mp3_path: Path) -> list[float]:
     libs = get_libs()
-    mp3_bytes = mp3_path.read_bytes()
-    header_info = inspect_mp3_frames(mp3_bytes)
-    if header_info["sampleRate"] != TARGET_SR:
-        raise RuntimeError(f"{mp3_path.name}: MP3 header sampleRate={header_info['sampleRate']}, expected {TARGET_SR}")
-    if header_info["bitrateKbps"] != TARGET_KBPS:
-        raise RuntimeError(f"{mp3_path.name}: MP3 header bitrate={header_info['bitrateKbps']}, expected {TARGET_KBPS}")
-    if header_info["channels"] != TARGET_CHANNELS:
-        raise RuntimeError(f"{mp3_path.name}: MP3 header channels={header_info['channels']}, expected {TARGET_CHANNELS}")
-    if header_info["durationSec"] < min_duration_sec:
-        raise RuntimeError(f"{mp3_path.name}: duration {header_info['durationSec']}s < {min_duration_sec}s")
-
     err = c_int(0)
     mh = libs.mpg123.mpg123_new(None, byref(err))
     if not mh:
@@ -591,7 +580,22 @@ def decode_and_verify_mp3(mp3_path: Path, min_duration_sec: float = 0.8) -> dict
     arr.frombytes(bytes(pcm_raw[:usable]))
     if sys.byteorder != "little":
         arr.byteswap()
-    decoded = [s / 32768.0 for s in arr]
+    return [s / 32768.0 for s in arr]
+
+
+def decode_and_verify_mp3(mp3_path: Path, min_duration_sec: float = 0.8) -> dict:
+    mp3_bytes = mp3_path.read_bytes()
+    header_info = inspect_mp3_frames(mp3_bytes)
+    if header_info["sampleRate"] != TARGET_SR:
+        raise RuntimeError(f"{mp3_path.name}: MP3 header sampleRate={header_info['sampleRate']}, expected {TARGET_SR}")
+    if header_info["bitrateKbps"] != TARGET_KBPS:
+        raise RuntimeError(f"{mp3_path.name}: MP3 header bitrate={header_info['bitrateKbps']}, expected {TARGET_KBPS}")
+    if header_info["channels"] != TARGET_CHANNELS:
+        raise RuntimeError(f"{mp3_path.name}: MP3 header channels={header_info['channels']}, expected {TARGET_CHANNELS}")
+    if header_info["durationSec"] < min_duration_sec:
+        raise RuntimeError(f"{mp3_path.name}: duration {header_info['durationSec']}s < {min_duration_sec}s")
+
+    decoded = decode_mp3_to_48k(mp3_path)
     post_lufs = measure_lufs_48k(decoded)
     peak = max((abs(s) for s in decoded), default=0.0)
     peak_dbfs = -120.0 if peak <= 1e-12 else 20.0 * math.log10(peak)
@@ -814,7 +818,15 @@ def call_minimax_tts(api_key: str, model: str, track: dict, voice_cfg: dict, pro
     raise RuntimeError(f"MiniMax synthesis failed after 3 attempts: {last_err}")
 
 
-def synthesize_one_track(api_key: str, manifest: dict, track: dict, takes: int = 1) -> dict:
+def synthesize_one_track(
+    api_key: str,
+    manifest: dict,
+    track: dict,
+    takes: int = 1,
+    only_cues: set[str] | None = None,
+    cue_wavs: dict[str, Path] | None = None,
+    prev_rec: dict | None = None,
+) -> dict:
     group = track["track"]
     voice_cfg = manifest["voices"][group]
     pron_key = "enTone" if voice_cfg["lang"] == "en" else "zhTone"
@@ -824,6 +836,20 @@ def synthesize_one_track(api_key: str, manifest: dict, track: dict, takes: int =
     out_path.parent.mkdir(parents=True, exist_ok=True)
     SMOKE_DIR.mkdir(parents=True, exist_ok=True)
     cues = track.get("cues") or []
+    cue_wavs = cue_wavs or {}
+
+    splice_mode = bool(only_cues)
+    existing_pcm_48k: list[float] | None = None
+    existing_timings: dict[str, dict] = {}
+    if splice_mode:
+        if not cues:
+            raise RuntimeError(f"{track['id']}: --only-cues requires cue-based track")
+        if not out_path.exists() or not prev_rec or not prev_rec.get("cuesTiming"):
+            raise RuntimeError(f"{track['id']}: --only-cues requires existing MP3 and cuesTiming in audio/manifest.json")
+        existing_pcm_48k = decode_mp3_to_48k(out_path)
+        for tm in prev_rec["cuesTiming"]:
+            if "cueCode" in tm:
+                existing_timings[tm["cueCode"]] = tm
 
     cues_timing: list[dict] = []
     if cues:
@@ -832,9 +858,25 @@ def synthesize_one_track(api_key: str, manifest: dict, track: dict, takes: int =
         stitched: list[float] = []
         cursor = 0
         for ci, cue in enumerate(cues):
-            wav_bytes = call_minimax_tts(api_key, manifest["model"], {"ttsInput": cue["ttsInput"]}, voice_cfg, pron_rules)
-            raw_samples, in_sr = parse_wav_bytes(wav_bytes)
-            cue_48k = resample_to_48k(raw_samples, in_sr)
+            cue_code = cue.get("cueCode", f"c{track['sceneIdx']}-{ci + 1}")
+            if splice_mode and cue_code not in only_cues:
+                tm = existing_timings.get(cue_code)
+                if tm is None or existing_pcm_48k is None:
+                    raise RuntimeError(f"{track['id']}: missing existing timing for untouched cue '{cue_code}'")
+                s0 = max(0, int(round(float(tm["tStart"]) * TARGET_SR)))
+                s1 = min(len(existing_pcm_48k), int(round(float(tm["tEnd"]) * TARGET_SR)))
+                cue_48k = existing_pcm_48k[s0:s1]
+                print(f"  [KEEP] {cue_code} sliced [{tm['tStart']:.3f}s..{tm['tEnd']:.3f}s] from existing MP3", flush=True)
+            elif cue_code in cue_wavs:
+                wav_path = cue_wavs[cue_code]
+                wav_bytes = wav_path.read_bytes()
+                raw_samples, in_sr = parse_wav_bytes(wav_bytes)
+                cue_48k = resample_to_48k(raw_samples, in_sr)
+                print(f"  [WAV]  {cue_code} loaded verified take {wav_path}", flush=True)
+            else:
+                wav_bytes = call_minimax_tts(api_key, manifest["model"], {"ttsInput": cue["ttsInput"]}, voice_cfg, pron_rules)
+                raw_samples, in_sr = parse_wav_bytes(wav_bytes)
+                cue_48k = resample_to_48k(raw_samples, in_sr)
             cue_trim = trim_silence_48k(cue_48k)
             cue_master, _, _ = master_samples_48k(cue_trim, manifest["targetLufs"])
             t_start = round(cursor / float(TARGET_SR), 3)
@@ -845,7 +887,7 @@ def synthesize_one_track(api_key: str, manifest: dict, track: dict, takes: int =
             t_end = round(cursor / float(TARGET_SR), 3)
             cues_timing.append({
                 "cueIdx": cue.get("cueIdx", ci),
-                "cueCode": cue.get("cueCode", f"c{track['sceneIdx']}-{ci + 1}"),
+                "cueCode": cue_code,
                 "cueLabel": cue.get("cueLabel", ""),
                 "subtitle": cue.get("subtitle", ""),
                 "ttsInput": cue.get("ttsInput", ""),
@@ -1200,6 +1242,8 @@ def main() -> int:
     parser.add_argument("--only", choices=["tour_zh", "tour_en"], help="Filter to a single track role")
     parser.add_argument("--takes", type=int, default=1, help="Synthesize N takes per track (non-cue tracks)")
     parser.add_argument("--force", action="store_true", help="Overwrite existing MP3 even if content hash matches")
+    parser.add_argument("--only-cues", type=str, default="", help="Comma-separated cue codes to replace while splicing untouched cues from existing MP3")
+    parser.add_argument("--cue-wav", action="append", default=[], help="Pre-verified raw WAV override in cueCode=path form (repeatable)")
     parser.add_argument("--review-html", action="store_true", help="Regenerate standalone review HTML page")
     args = parser.parse_args()
 
@@ -1235,8 +1279,22 @@ def main() -> int:
         return 1
 
     audit_manifest(manifest)
+    only_cues = {c.strip() for c in args.only_cues.split(",") if c.strip()} or None
+    cue_wavs: dict[str, Path] = {}
+    for item in args.cue_wav:
+        if "=" not in item:
+            print(f"ERROR: --cue-wav expects cueCode=path, got {item!r}", file=sys.stderr)
+            return 2
+        code, pstr = item.split("=", 1)
+        wav_path = Path(pstr.strip())
+        if not wav_path.exists():
+            print(f"ERROR: --cue-wav file does not exist: {wav_path}", file=sys.stderr)
+            return 2
+        cue_wavs[code.strip()] = wav_path
+
+    needs_api = not (only_cues and only_cues.issubset(cue_wavs.keys()))
     api_key = (os.environ.get("MINIMAX_TTS_API_KEY") or os.environ.get("MINIMAX_API_KEY") or "").strip()
-    if not api_key:
+    if needs_api and not api_key:
         print("ERROR: MINIMAX_API_KEY environment variable is required for TTS synthesis.", file=sys.stderr)
         return 2
 
@@ -1261,8 +1319,17 @@ def main() -> int:
             skipped += 1
             print(f"[SKIP] {t['id']} (hash unchanged)")
             continue
-        print(f"[SYNTH] {t['id']} -> {t['outFile']} (takes={args.takes})", flush=True)
-        rec = synthesize_one_track(api_key, manifest, t, takes=args.takes)
+        mode_note = f"only_cues={sorted(only_cues)}" if only_cues else f"takes={args.takes}"
+        print(f"[SYNTH] {t['id']} -> {t['outFile']} ({mode_note})", flush=True)
+        rec = synthesize_one_track(
+            api_key,
+            manifest,
+            t,
+            takes=args.takes,
+            only_cues=only_cues,
+            cue_wavs=cue_wavs,
+            prev_rec=prev,
+        )
         records[t["id"]] = rec
         synthesized += 1
         print(
