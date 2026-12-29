@@ -698,6 +698,14 @@ class AnnotationManager {
       if (item.kind !== 'pill') continue;
       drawPill(this.ctx, item.fx, item.fy, item.text, item.fg, item.bg, item.bd, item.fs, item.padX, item.padY);
     }
+
+    return placed.map((item) => ({
+      x: item.box.left,
+      y: item.box.top,
+      w: item.box.right - item.box.left,
+      h: item.box.bottom - item.box.top,
+      kind: item.kind,
+    }));
   }
 }
 
@@ -1220,7 +1228,7 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
   const topPad = isShort ? (hasTopBanner ? 38 : 26) : (hasTopBanner ? (isNarrow ? 94 : 60) : (isNarrow ? 54 : 44));
   const baseBotPad = isShort ? 48 : (isNarrow ? 56 : 62);
   const botPad = reasonObs ? Math.max(baseBotPad, Math.round(h - reasonObs.top + 8)) : baseBotPad;
-  const leftPad = hasMascot ? 78 : 18;
+  const leftPad = hasMascot ? 88 : 18;
   const rightPad = hasFloatingTele ? 256 : 18;
   const availW = Math.max(150, w - leftPad - rightPad);
   const availH = Math.max(110, h - topPad - botPad);
@@ -2921,7 +2929,7 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
   if (bannerLayout) annot.addObstacleRect(bannerLayout.rect);
 
   // Resolve and draw all vertex labels + pills cleanly above handles
-  annot.resolveAndDraw();
+  const labelRects = annot.resolveAndDraw();
 
   // Draw top banner last
   if (bannerLayout) {
@@ -2939,7 +2947,19 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
     );
   }
 
-  return { sx, sy, cx, cy, R, width: w, height: h, handles };
+  return {
+    sx,
+    sy,
+    cx,
+    cy,
+    R,
+    width: w,
+    height: h,
+    handles,
+    labelRects,
+    bannerRect: bannerLayout ? bannerLayout.rect : null,
+    plotArea: { x: cx - R - 18, y: cy - R - 18, w: (R + 18) * 2, h: (R + 18) * 2 },
+  };
 }
 
 /* =====================================================================

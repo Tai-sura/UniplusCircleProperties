@@ -619,6 +619,141 @@ t('CIR-060', 'Station 4 sync lockpoints (c3-3 limit 0→1, c3-4 side flip + jump
   assert.ok(Math.abs(f34c.params.pDeg - 270) > 20, 'c3-4 P must rotate during outro');
 });
 
+const tutorMod = await import(pathToFileURL(path.join(__dirname, '..', 'src', 'tutorEngine.js')).href);
+const cuesMod = await import(pathToFileURL(path.join(__dirname, '..', 'src', 'tutorCues.js')).href);
+const stateMod = await import(pathToFileURL(path.join(__dirname, '..', 'src', 'stateManager.js')).href);
+
+t('CIR-061', 'clampTutorPosition enforces safe bounds and mobile 76px WA safe zone', () => {
+  const mob = tutorMod.clampTutorPosition({ x: 388, y: 830 }, 390, 844, { compact: true, forManualDrag: true });
+  assert.ok(mob.x <= 390 && mob.x > 308);
+  assert.ok(mob.y <= 844 - 88, `Expected mobile WA safe zone y <= ${844 - 88}, got ${mob.y}`);
+  const desk = tutorMod.clampTutorPosition({ x: -100, y: 9999 }, 1440, 900, { compact: false, forManualDrag: true });
+  assert.ok(desk.x >= 22 && desk.y <= 900 - 74);
+  assert.ok(desk.nx >= 0 && desk.nx <= 1 && desk.ny >= 0 && desk.ny <= 1);
+});
+
+t('CIR-062', 'chooseOptimalTutorSpot achieves zero overlap and prefers desktop left wing', () => {
+  const avoidRects = [
+    { x: 0, y: 0, w: 320, h: 64, kind: 'hud' },
+    { x: 1170, y: 12, w: 256, h: 320, kind: 'panel' },
+    { x: 12, y: 810, w: 1416, h: 78, kind: 'subtitle' },
+    { x: 580, y: 400, w: 80, h: 30, kind: 'label' },
+  ];
+  const plotArea = { x: 420, y: 140, w: 460, h: 460 };
+  const panelRect = { x: 1170, y: 12, w: 256, h: 320 };
+  const spot = tutorMod.chooseOptimalTutorSpot(
+    { x: 650, y: 380 },
+    [{ id: 'A', x: 520, y: 480 }],
+    1440,
+    900,
+    { compact: false, showInfo: true, avoidRects, plotArea, panelRect }
+  );
+  assert.equal(spot.overlapArea, 0, `Expected 0 overlapArea, got ${spot.overlapArea}`);
+  assert.ok(spot.x < plotArea.x, `Expected left presenter wing x < ${plotArea.x}, got ${spot.x}`);
+  assert.equal(spot.facing, 1);
+});
+
+t('CIR-063', 'computeTutorMotion covers fly-in, hop, pop-in, land, and reduced-motion', () => {
+  const fly = tutorMod.computeTutorMotion({ type: 'fly-in', from: { x: -34, y: 300 }, to: { x: 80, y: 340 }, duration: 0.5 }, 0.25, false);
+  assert.equal(fly.ghosts.length, 4);
+  assert.ok(fly.airborne > 0.2 && !fly.done);
+
+  const hopCrouch = tutorMod.computeTutorMotion({ type: 'hop', from: { x: 80, y: 340 }, to: { x: 200, y: 340 }, duration: 0.48 }, 0.04, false);
+  const hopAir = tutorMod.computeTutorMotion({ type: 'hop', from: { x: 80, y: 340 }, to: { x: 200, y: 340 }, duration: 0.48 }, 0.24, false);
+  const hopLand = tutorMod.computeTutorMotion({ type: 'hop', from: { x: 80, y: 340 }, to: { x: 200, y: 340 }, duration: 0.48 }, 0.44, false);
+  assert.ok(hopCrouch.scaleY < 1 && hopAir.airborne > 0.5 && hopLand.ringProgress >= 0);
+
+  const popMid = tutorMod.computeTutorMotion({ type: 'pop-in', from: { x: 80, y: 340 }, to: { x: 80, y: 340 }, duration: 0.34 }, 0.20, false);
+  assert.ok(popMid.scale > 1.0, `Expected elastic pop-in overshoot > 1.0, got ${popMid.scale}`);
+
+  const land = tutorMod.computeTutorMotion({ type: 'land', from: { x: 80, y: 340 }, to: { x: 80, y: 340 }, duration: 0.18 }, 0.09, false);
+  assert.ok(land.scaleX > 1 && land.scaleY < 1 && land.ringProgress >= 0);
+
+  const rmMid = tutorMod.computeTutorMotion({ type: 'fly-in', from: { x: -34, y: 300 }, to: { x: 80, y: 340 }, duration: 0.5 }, 0.09, true);
+  const rmEnd = tutorMod.computeTutorMotion({ type: 'fly-in', from: { x: -34, y: 300 }, to: { x: 80, y: 340 }, duration: 0.5 }, 0.18, true);
+  assert.equal(rmMid.x, 80);
+  assert.equal(rmMid.y, 340);
+  assert.equal(rmMid.ghosts.length, 0);
+  assert.equal(rmMid.done, false);
+  assert.equal(rmEnd.done, true);
+  assert.equal(rmEnd.opacity, 1);
+});
+
+t('CIR-064', 'TutorController lifecycle and ?tutor=0/1 deep link allowlist', () => {
+  const tc = new tutorMod.TutorController();
+  assert.equal(tc.mode, 'auto');
+  assert.equal(tc.cycleBubble(false), 1);
+  assert.equal(tc.cycleBubble(false), 2);
+  assert.equal(tc.cycleBubble(false), 0);
+  assert.equal(tc.cycleBubble(true), 1);
+  assert.equal(tc.cycleBubble(true), 0);
+
+  tc.beginDrag(100, 200);
+  tc.moveDrag(260, 180, 1440, 900);
+  assert.equal(tc.mode, 'pinned');
+  tc.endDrag();
+  assert.equal(tc.lastMotionType, 'land');
+
+  tc.unpinToAuto('fly-in');
+  assert.equal(tc.mode, 'auto');
+  assert.equal(tc.queuedStage, 'fly-in');
+
+  tc.setManualPosition(300, 300, 1440, 900);
+  assert.equal(tc.mode, 'pinned');
+  tc.resetScene({ autoFlyIn: true });
+  assert.equal(tc.mode, 'auto');
+  assert.equal(tc.bubbleLevel, 0);
+  assert.equal(tc.queuedStage, 'fly-in');
+
+  const q0 = stateMod.parseWhitelistedQuery('?tutor=0');
+  const q1 = stateMod.parseWhitelistedQuery('?tutor=1');
+  const qDef = stateMod.parseWhitelistedQuery('?sub=centre');
+  assert.equal(q0.tutor, false);
+  assert.equal(q1.tutor, true);
+  assert.equal(qDef.tutor, null);
+});
+
+t('CIR-065', 'resolveCircleTutorCue covers all 11 sub-modes, traps, and tour beats', () => {
+  const layout = { cx: 400, cy: 300, sx: 30, sy: 30 };
+  const cases = [
+    ['perp', { offCentre: false, M: { x: 0, y: -3 } }, 'idle', false],
+    ['perp', { offCentre: true, isThroughCentre: false, isBisected: false, F: { x: 1, y: -3 } }, 'warn', true],
+    ['equal', { chordsEqual: true, M2: { x: 2, y: 2 } }, 'happy', false],
+    ['centre', { isReflex: true, O: { x: 0, y: 0 } }, 'warn', true],
+    ['semi', { C: { x: 0, y: 5 } }, 'happy', false],
+    ['same', { sameArc: false, D: { x: 0, y: -5 } }, 'warn', true],
+    ['opp', { trapOABC: true, O: { x: 0, y: 0 } }, 'warn', true],
+    ['ext', { C: { x: 3, y: 4 } }, 'happy', false],
+    ['concyclic', { isDegenerate: true, D: { x: 0, y: 0 } }, 'warn', true],
+    ['concyclic', { isDegenerate: false, isConcyclic: true, D: { x: 3, y: 4 } }, 'eureka', false],
+    ['concyclic', { isDegenerate: false, isConcyclic: false, D: { x: 4, y: 4 } }, 'think', false],
+    ['rad', { P: { x: 5, y: 0 } }, 'idle', false],
+    ['kite', { K: { x: 8, y: 0 } }, 'happy', false],
+    ['alt', { isAtLimit: false, S: { x: 2, y: 4 } }, 'point', false],
+    ['alt', { isAtLimit: true, side: 'right', R: { x: -3, y: 4 } }, 'eureka', false],
+  ];
+  for (const [sub, comp, expMood, expTrap] of cases) {
+    const cue = cuesMod.resolveCircleTutorCue(sub, comp, 'zh-HK', layout);
+    assert.equal(cue.mood, expMood, `${sub} mood`);
+    assert.equal(cue.trap, expTrap, `${sub} trap`);
+    assert.ok(cue.title.zh && cue.title.en && cue.hints.length === 2 && cue.teacherQuestion.zh && cue.teacherQuestion.en);
+    assert.ok(cue.screenTarget && Number.isFinite(cue.screenTarget.x));
+  }
+
+  const c22 = cuesMod.resolveCircleTutorCue('opp', { trapOABC: true, O: { x: 0, y: 0 } }, 'zh-HK', layout, {
+    tourMode: true,
+    tourFrame: { beat: { id: 'c2-2', mascot: 'warn' }, mascotMood: 'warn' },
+  });
+  assert.equal(c22.mood, 'warn');
+  assert.equal(c22.trap, true);
+
+  const c24 = cuesMod.resolveCircleTutorCue('concyclic', { isConcyclic: true, D: { x: 3, y: 4 } }, 'zh-HK', layout, {
+    tourMode: true,
+    tourFrame: { beat: { id: 'c2-4', mascot: 'victory' }, mascotMood: 'victory' },
+  });
+  assert.equal(c24.mood, 'eureka');
+});
+
 let passed = 0;
 let failed = 0;
 for (const tc of tests) {

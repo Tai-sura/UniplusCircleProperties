@@ -45,10 +45,19 @@ import {
   generateSpeedrunQuestion,
 } from './curriculumData.js';
 import {
+  getPalette,
   renderMainCanvas,
   renderMiniTheorem,
   renderSpeedrunCanvas,
 } from './canvasRenderer.js';
+import {
+  TutorController,
+  computeBubblePlacement,
+  measureAvoidOverlap,
+} from './tutorEngine.js';
+import {
+  resolveCircleTutorCue,
+} from './tutorCues.js';
 import {
   AUDIO_STATES,
   TourAudioEngine,
@@ -160,6 +169,7 @@ const state = {
   tourCompleted: false,
   tourElapsedMs: 0,
   voiceEnabled: query.voice !== null ? query.voice : (saved?.voiceEnabled !== false),
+  tutorEnabled: query.tutor !== null ? query.tutor : (saved?.tutorEnabled !== false),
   mobileTeleOpen: false,
   optionsOpen: false,
   activePreset: query.preset || null,
@@ -181,9 +191,18 @@ if (query.preset) {
 }
 
 const tourAudio = new TourAudioEngine();
+const tutor = new TutorController();
 let lastComputed = null;
 let lastLayout = null;
 let activeHandle = null;
+let lastMathDragPos = null;
+let tutorPointer = null;
+let lastTutorTapAt = 0;
+let tutorRaf = null;
+let tutorLastTs = 0;
+let lastTutorCue = null;
+let lastTourSnapEureka = false;
+let lastTourLimitEureka = false;
 let activeSliderId = null;
 let lastCtrlStructKey = '';
 let presetLang = '';
@@ -196,7 +215,6 @@ let tourLastTs = 0;
 let lastBeatIndex = -1;
 let lastTourFrame = null;
 let lastClauseKey = '';
-let lastMascotAnimKey = '';
 let activeAudioStation = -1;
 let waitFrozenSince = 0;
 let scrubWasPlaying = false;
@@ -224,15 +242,6 @@ const ICON_PAUSE = '<rect x="6" y="4" width="4" height="16" rx="1" fill="current
 const ICON_REPLAY = '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>';
 const ICON_VOL_ON = '<path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>';
 const ICON_VOL_OFF = '<path d="M11 5L6 9H2v6h4l5 4V5z"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>';
-
-const MASCOT_MAP = {
-  idle: './assets/mascot/darwin_idle.webp',
-  fly: './assets/mascot/darwin_fly.webp',
-  happy: './assets/mascot/darwin_happy.webp',
-  think: './assets/mascot/darwin_think.webp',
-  victory: './assets/mascot/darwin_victory.webp',
-  warn: './assets/mascot/darwin_warn.webp',
-};
 
 function escapeHtml(s) {
   return String(s || '')
@@ -268,6 +277,7 @@ function persist() {
     lang: state.lang,
     theme: state.theme,
     voiceEnabled: state.voiceEnabled,
+    tutorEnabled: state.tutorEnabled,
     bestScore: state.bestScore,
     mastery: state.mastery,
     quizAnswers: state.quizAnswers,
@@ -560,6 +570,19 @@ function renderChromeText() {
   teacherBtn.setAttribute('aria-checked', state.teacherMode ? 'true' : 'false');
   document.getElementById('opt-teacher-lbl').textContent = tUi(L, 'optTeacher');
   document.getElementById('opt-teacher-state').textContent = state.teacherMode ? tUi(L, 'optOn') : tUi(L, 'optOff');
+
+  const tutorBtn = document.getElementById('btn-tutor-toggle');
+  if (tutorBtn) {
+    tutorBtn.classList.toggle('on', state.tutorEnabled);
+    tutorBtn.setAttribute('aria-checked', state.tutorEnabled ? 'true' : 'false');
+  }
+  const optTutorLbl = document.getElementById('opt-tutor-lbl');
+  if (optTutorLbl) optTutorLbl.textContent = tUi(L, 'optTutor');
+  const optTutorState = document.getElementById('opt-tutor-state');
+  if (optTutorState) optTutorState.textContent = state.tutorEnabled ? tUi(L, 'optOn') : tUi(L, 'optOff');
+  const tutorCloseBtn = document.getElementById('btn-tutor-close');
+  if (tutorCloseBtn) tutorCloseBtn.setAttribute('aria-label', tUi(L, 'tutorCloseAria'));
+
   document.getElementById('ui-preset-title').textContent = tUi(L, 'optPresets');
   document.getElementById('opt-cs-lbl').textContent = `⊞ ${tUi(L, 'btnCheatSheet')}`;
 
@@ -711,36 +734,6 @@ function renderReasonBar(comp) {
   const reasonBar = document.getElementById('reason-bar');
   if (reasonBar) {
     reasonBar.classList.toggle('tour-reason-pulse', Boolean(state.tourActive && lastTourFrame?.kpiPulse?.reason));
-  }
-
-  const mascot = document.getElementById('stage-mascot');
-  if (mascot) {
-    let wantSrc = isTrap
-      ? MASCOT_MAP.warn
-      : (state.sub === 'concyclic' && comp.isConcyclic)
-        ? MASCOT_MAP.victory
-        : MASCOT_MAP.idle;
-    if (state.tourActive) {
-      const info = lastTourFrame || getBeatAtMs(state.tourElapsedMs, state.lang);
-      const moodKey = info?.mascotMood || info?.beat?.mascot;
-      if (moodKey && MASCOT_MAP[moodKey]) {
-        wantSrc = MASCOT_MAP[moodKey];
-      }
-      const anim = info?.mascotAnim || '';
-      const animKey = `${info?.beat?.id || ''}:${anim}:${moodKey || ''}`;
-      if (anim && animKey !== lastMascotAnimKey) {
-        lastMascotAnimKey = animKey;
-        mascot.classList.remove('mascot-pop', 'mascot-warn');
-        void mascot.offsetWidth;
-        mascot.classList.add(anim === 'warn' ? 'mascot-warn' : 'mascot-pop');
-      } else if (!anim) {
-        lastMascotAnimKey = animKey;
-        mascot.classList.remove('mascot-pop', 'mascot-warn');
-      }
-    } else {
-      mascot.classList.remove('mascot-pop', 'mascot-warn');
-    }
-    if (mascot.getAttribute('src') !== wantSrc) mascot.setAttribute('src', wantSrc);
   }
 }
 
@@ -1220,7 +1213,7 @@ function markExplored() {
   persist();
 }
 
-const STAGE_OBSTACLE_SELECTORS = ['#stage-tele', '.hud', '#tour-chapter-pill', '#stage-zoom', '#stage-mascot', '#reason-bar', '.stage-scale'];
+const STAGE_OBSTACLE_SELECTORS = ['#stage-tele', '.hud', '#tour-chapter-pill', '#stage-zoom', '#reason-bar', '.stage-scale'];
 
 function getStageDomObstacles() {
   const cr = canvas.getBoundingClientRect();
@@ -1244,25 +1237,269 @@ function getStageDomObstacles() {
   return obs;
 }
 
-function drawCanvasOnly() {
-  lastComputed = computeCurrent();
-  renderReasonBar(lastComputed);
-  const isWide = window.innerWidth >= 860;
-  const reducedMotion = Boolean(
+const DOM_OBS_KIND_MAP = {
+  '#stage-tele': 'panel',
+  '.hud': 'hud',
+  '#tour-chapter-pill': 'ribbon',
+  '#stage-zoom': 'zoom',
+  '#reason-bar': 'subtitle',
+  '.stage-scale': 'scale',
+};
+
+function getReducedMotion() {
+  return Boolean(
     typeof window !== 'undefined' &&
     window.matchMedia &&
     window.matchMedia('(prefers-reduced-motion: reduce)').matches
   );
+}
+
+function collectTutorAvoidRects(layout, domObs, W, H) {
+  const avoidRects = [];
+  let panelRect = null;
+  if (layout && Array.isArray(layout.labelRects)) {
+    for (const lr of layout.labelRects) {
+      if (lr && Number.isFinite(lr.x) && Number.isFinite(lr.y)) {
+        avoidRects.push({ x: lr.x, y: lr.y, w: lr.w, h: lr.h, kind: lr.kind || 'label' });
+      }
+    }
+  }
+  if (layout && layout.bannerRect) {
+    const b = layout.bannerRect;
+    if (Number.isFinite(b.left) && Number.isFinite(b.right)) {
+      avoidRects.push({
+        x: b.left,
+        y: b.top,
+        w: b.right - b.left,
+        h: b.bottom - b.top,
+        kind: 'ribbon',
+      });
+    }
+  }
+  if (Array.isArray(domObs)) {
+    for (const o of domObs) {
+      const kind = DOM_OBS_KIND_MAP[o.sel] || 'ui';
+      const rect = { x: o.left, y: o.top, w: o.right - o.left, h: o.bottom - o.top, kind };
+      avoidRects.push(rect);
+      if (o.sel === '#stage-tele') panelRect = { x: rect.x, y: rect.y, w: rect.w, h: rect.h };
+    }
+  }
+  if (W < 860 && H > 0) {
+    // Mobile 76px bottom-right WhatsApp floating action button safe zone
+    avoidRects.push({ x: W - 82, y: H - 86, w: 82, h: 86, kind: 'ui' });
+  }
+  return { avoidRects, panelRect };
+}
+
+function syncTutorDomOverlays(cue, W, H, domObs) {
+  const pillEl = document.getElementById('tutor-prompt-pill');
+  const unpinEl = document.getElementById('tutor-unpin-chip');
+  const bubbleEl = document.getElementById('tutor-bubble');
+  const tbTitle = document.getElementById('tb-title');
+  const tbBody = document.getElementById('tb-body');
+  const tbFoot = document.getElementById('tb-foot');
+  if (!pillEl || !unpinEl || !bubbleEl) return;
+
+  if (!state.tutorEnabled || state.theatre || !cue) {
+    pillEl.hidden = true;
+    unpinEl.hidden = true;
+    bubbleEl.hidden = true;
+    return;
+  }
+
+  const snap = tutor.getSnapshot();
+  const L = state.lang;
+  const hb = snap.hitBox;
+  const reasonObs = Array.isArray(domObs) ? domObs.find((o) => o.sel === '#reason-bar') : null;
+  const bottomSafeY = reasonObs ? reasonObs.top : null;
+
+  if (snap.bubbleLevel === 0) {
+    bubbleEl.hidden = true;
+
+    const showPrompt = Boolean((cue.trap || snap.mood === 'eureka') && H >= 280 && !state.tourActive && !tutor.dragging && hb);
+    if (showPrompt) {
+      pillEl.textContent = cue.trap ? tUi(L, 'tutorTrapPill') : tUi(L, 'tutorTipPill');
+      pillEl.classList.toggle('trap', Boolean(cue.trap));
+      pillEl.hidden = false;
+      const pw = pillEl.offsetWidth || 64;
+      const ph = pillEl.offsetHeight || 22;
+      const px = clamp(snap.x - pw / 2, 8, Math.max(8, W - pw - 8));
+      const py = clamp(hb.y - ph - 4, 46, Math.max(46, H - ph - 8));
+      pillEl.style.left = `${Math.round(px)}px`;
+      pillEl.style.top = `${Math.round(py)}px`;
+    } else {
+      pillEl.hidden = true;
+    }
+
+    const showUnpin = Boolean(tutor.mode === 'pinned' && !tutor.dragging && H >= 280 && hb);
+    if (showUnpin) {
+      unpinEl.textContent = tUi(L, 'tutorPinnedBadge');
+      unpinEl.hidden = false;
+      const uw = unpinEl.offsetWidth || 78;
+      const uh = unpinEl.offsetHeight || 22;
+      const ux = clamp(snap.x - uw / 2, 8, Math.max(8, W - uw - 8));
+      const floorLimit = (bottomSafeY ? bottomSafeY - 6 : H - 10) - uh;
+      const uyRaw = snap.y + 4 <= floorLimit
+        ? snap.y + 4
+        : hb.y - uh - (pillEl.hidden ? 4 : 30);
+      const uy = clamp(uyRaw, 46, Math.max(46, H - uh - 8));
+      unpinEl.style.left = `${Math.round(ux)}px`;
+      unpinEl.style.top = `${Math.round(uy)}px`;
+    } else {
+      unpinEl.hidden = true;
+    }
+    return;
+  }
+
+  pillEl.hidden = true;
+  unpinEl.hidden = true;
+
+  if (state.teacherMode) {
+    if (tbTitle) tbTitle.textContent = tUi(L, 'tutorTeacherTitle');
+    if (tbBody) tbBody.textContent = L === 'en' ? cue.teacherQuestion.en : cue.teacherQuestion.zh;
+    if (tbFoot) tbFoot.textContent = tUi(L, 'tutorCloseTip');
+  } else {
+    if (tbTitle) tbTitle.textContent = L === 'en' ? cue.title.en : cue.title.zh;
+    const hintIdx = Math.min(cue.hints.length - 1, Math.max(0, snap.bubbleLevel - 1));
+    const hint = cue.hints[hintIdx];
+    if (tbBody) tbBody.textContent = L === 'en' ? hint.en : hint.zh;
+    if (tbFoot) tbFoot.textContent = (snap.bubbleLevel === 1 && cue.hints.length > 1)
+      ? tUi(L, 'tutorNextTip')
+      : tUi(L, 'tutorCloseTip');
+  }
+
+  bubbleEl.classList.toggle('trap', Boolean(cue.trap && !state.teacherMode));
+  bubbleEl.hidden = false;
+  const bw = bubbleEl.offsetWidth || 244;
+  const bh = bubbleEl.offsetHeight || 104;
+  const pos = computeBubblePlacement(
+    { x: snap.x, y: snap.y },
+    { w: bw, h: bh },
+    cue.screenTarget,
+    W,
+    H,
+    {
+      compact: W < 860,
+      showInfo: W >= 860 && !state.theatre,
+      scale: snap.scale,
+      bottomSafeY,
+    }
+  );
+  bubbleEl.style.left = `${Math.round(clamp(pos.x, 8, Math.max(8, W - bw - 8)))}px`;
+  bubbleEl.style.top = `${Math.round(clamp(pos.y, 46, Math.max(46, H - bh - 8)))}px`;
+}
+
+function stopTutorAnimLoop() {
+  if (tutorRaf !== null) {
+    cancelAnimationFrame(tutorRaf);
+    tutorRaf = null;
+  }
+  tutorLastTs = 0;
+}
+
+function canRunTutorAnimLoop() {
+  if (!state.tutorEnabled || state.theatre || limitPlaying) return false;
+  if (typeof document !== 'undefined' && document.hidden) return false;
+  if (state.tourActive && !state.tourPaused && !state.tourCompleted) return false;
+  if (getReducedMotion() && !tutor.isAnimating()) return false;
+  return true;
+}
+
+function ensureTutorAnimLoop() {
+  if (!canRunTutorAnimLoop()) {
+    stopTutorAnimLoop();
+    return;
+  }
+  if (tutorRaf !== null) return;
+  tutorLastTs = performance.now();
+  const tick = (now) => {
+    tutorRaf = null;
+    if (!canRunTutorAnimLoop()) {
+      tutorLastTs = 0;
+      return;
+    }
+    const dt = Math.max(0.001, Math.min(0.05, (now - tutorLastTs) / 1000));
+    tutorLastTs = now;
+    tutor.step(dt, { speaking: false });
+    drawCanvasOnly();
+    if (canRunTutorAnimLoop()) {
+      tutorRaf = requestAnimationFrame(tick);
+    } else {
+      tutorLastTs = 0;
+    }
+  };
+  tutorRaf = requestAnimationFrame(tick);
+}
+
+function toggleTutor(force) {
+  state.tutorEnabled = typeof force === 'boolean' ? force : !state.tutorEnabled;
+  persist();
+  if (!state.tutorEnabled) {
+    tutor.resetBubble();
+    stopTutorAnimLoop();
+    syncTutorDomOverlays(null, 0, 0, []);
+  } else {
+    tutor.requestStage('pop-in');
+  }
+  drawAll();
+  ensureTutorAnimLoop();
+}
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stopTutorAnimLoop();
+    else ensureTutorAnimLoop();
+  });
+}
+
+function drawCanvasOnly() {
+  lastComputed = computeCurrent();
+  renderReasonBar(lastComputed);
+  const isWide = window.innerWidth >= 860;
+  const reducedMotion = getReducedMotion();
+  const domObs = getStageDomObstacles();
   lastLayout = renderMainCanvas(canvas, ctx, state, lastComputed, {
     activeHandle,
     pulseTime: performance.now() / 1000,
     zoom: state.zoom,
     hasFloatingTele: isWide && !state.theatre,
-    hasMascot: isWide && !state.theatre,
-    domObstacles: getStageDomObstacles(),
+    hasMascot: state.tutorEnabled && isWide && !state.theatre,
+    domObstacles: domObs,
     tourCue: state.tourActive ? lastTourFrame : null,
     reducedMotion,
   });
+
+  if (state.tutorEnabled) {
+    const cue = resolveCircleTutorCue(state.sub, lastComputed, state.lang, lastLayout, {
+      tourMode: state.tourActive,
+      tourFrame: lastTourFrame,
+    });
+    lastTutorCue = cue;
+    const W = lastLayout.width;
+    const H = lastLayout.height;
+    const { avoidRects, panelRect } = collectTutorAvoidRects(lastLayout, domObs, W, H);
+    tutor.render(ctx, {
+      W,
+      H,
+      time: tutor.clock,
+      pal: getPalette(state.theme),
+      cue,
+      handles: lastLayout.handles,
+      dragPos: lastMathDragPos,
+      theatreMode: state.theatre,
+      showInfo: isWide && !state.theatre,
+      isUserDraggingMath: Boolean(activeHandle),
+      reducedMotion,
+      avoidRects,
+      plotArea: lastLayout.plotArea,
+      panelRect,
+      tourMode: state.tourActive,
+    });
+    syncTutorDomOverlays(cue, W, H, domObs);
+  } else {
+    lastTutorCue = null;
+    syncTutorDomOverlays(null, 0, 0, []);
+  }
 }
 
 function drawLiveUpdate() {
@@ -1291,13 +1528,16 @@ function goToStation(stationIdx, sub, patch = null) {
   state.activePreset = null;
   if (patch && typeof patch === 'object') Object.assign(state, patch);
   upgradeMastery(state.mastery, `s${sIdx}`, 'visited');
+  tutor.resetScene({ autoFlyIn: true });
   persist();
   drawAll();
+  ensureTutorAnimLoop();
 }
 
 function applyPreset(id) {
   const p = PRESETS_P1_P8.find((x) => x.id === id);
   if (!p) return;
+  const prevStation = state.station;
   stopLimitAnim();
   stopDemoAnim();
   state.demoProgress = 0;
@@ -1306,8 +1546,15 @@ function applyPreset(id) {
   Object.assign(state, p.patch);
   state.activePreset = p.id;
   upgradeMastery(state.mastery, `s${p.station}`, 'explored');
+  if (p.station !== prevStation) {
+    tutor.resetScene({ autoFlyIn: true });
+  } else {
+    tutor.resetBubble();
+    tutor.requestStage((p.patch?.offCentre || p.patch?.trapOABC) ? 'pop-in' : 'hop');
+  }
   persist();
   drawAll();
+  ensureTutorAnimLoop();
 }
 
 function stopLimitAnim() {
@@ -1338,7 +1585,8 @@ function exitTour(restoreSnapshot = false) {
   lastBeatIndex = -1;
   lastTourFrame = null;
   lastClauseKey = '';
-  lastMascotAnimKey = '';
+  lastTourSnapEureka = false;
+  lastTourLimitEureka = false;
   const cap = document.getElementById('ui-tour-caption');
   if (cap) {
     cap.textContent = '';
@@ -1352,8 +1600,8 @@ function exitTour(restoreSnapshot = false) {
   }
   const reasonBar = document.getElementById('reason-bar');
   if (reasonBar) reasonBar.classList.remove('tour-reason-pulse');
-  const mascot = document.getElementById('stage-mascot');
-  if (mascot) mascot.classList.remove('mascot-pop', 'mascot-warn');
+  tutor.resetBubble();
+  tutor.requestStage('hop');
   document.body.dataset.tour = '0';
   if (wasActive && restoreSnapshot) {
     const snap = stateStack.pop('tour');
@@ -1363,6 +1611,7 @@ function exitTour(restoreSnapshot = false) {
   }
   updatePlayButtonUI();
   syncAudioStatusChip();
+  ensureTutorAnimLoop();
 }
 
 function stopDemoAnim() {
@@ -1444,6 +1693,14 @@ function applyTourFrame(elapsedMs, forceFull = false) {
 
   if (stationChanged) {
     upgradeMastery(state.mastery, `s${beat.station}`, 'visited');
+    tutor.resetScene({ autoFlyIn: true });
+    lastTourSnapEureka = false;
+    lastTourLimitEureka = false;
+  } else if (index !== lastBeatIndex) {
+    tutor.resetBubble();
+    if (tutor.mode === 'auto') {
+      tutor.requestStage((beat.id === 'c0-2' || beat.id === 'c1-2' || beat.id === 'c2-2') ? 'pop-in' : 'hop');
+    }
   }
 
   if (forceFull || index !== lastBeatIndex || stationChanged || subChanged || flagChanged) {
@@ -1451,6 +1708,18 @@ function applyTourFrame(elapsedMs, forceFull = false) {
     drawAll();
   } else {
     drawLiveUpdate();
+  }
+
+  if (beat.id === 'c2-4' && lastComputed?.isConcyclic && !lastTourSnapEureka) {
+    lastTourSnapEureka = true;
+    tutor.triggerEureka(2.2);
+  }
+  if (beat.id === 'c3-3' && lastComputed?.isAtLimit && !lastTourLimitEureka) {
+    lastTourLimitEureka = true;
+    tutor.triggerEureka(2.0);
+  }
+  if (state.tourPaused || state.tourCompleted) {
+    ensureTutorAnimLoop();
   }
 }
 
@@ -1505,6 +1774,9 @@ function ensureTourLoop() {
     const totalMs = getTotalTourMs(L);
     const dt = Math.max(0, Math.min(80, now - tourLastTs));
     tourLastTs = now;
+    tutor.step(dt / 1000, {
+      speaking: state.voiceEnabled && tourAudio.state === AUDIO_STATES.PLAYING,
+    });
 
     if (state.voiceEnabled && tourAudio.manifestLoaded && tourAudio.state === AUDIO_STATES.PLAYING && activeAudioStation >= 0) {
       waitFrozenSince = 0;
@@ -1542,6 +1814,7 @@ function ensureTourLoop() {
 
 function startOrToggleTour({ fromStation = null, forceStart = false } = {}) {
   stopLimitAnim();
+  stopTutorAnimLoop();
   if (demoRaf !== null) {
     cancelAnimationFrame(demoRaf);
     demoRaf = null;
@@ -1556,6 +1829,10 @@ function startOrToggleTour({ fromStation = null, forceStart = false } = {}) {
     state.demoPlaying = true;
     lastBeatIndex = -1;
     waitFrozenSince = 0;
+    lastTourSnapEureka = false;
+    lastTourLimitEureka = false;
+    tutor.resetBubble();
+    tutor.requestStage('fly-in', { forceAuto: true });
     applyTourFrame(startMs, true);
     startTourAudioAtMs(startMs, true);
     ensureTourLoop();
@@ -1568,6 +1845,10 @@ function startOrToggleTour({ fromStation = null, forceStart = false } = {}) {
     state.demoPlaying = true;
     lastBeatIndex = -1;
     waitFrozenSince = 0;
+    lastTourSnapEureka = false;
+    lastTourLimitEureka = false;
+    tutor.resetBubble();
+    tutor.requestStage('fly-in', { forceAuto: true });
     applyTourFrame(0, true);
     startTourAudioAtMs(0, true);
     ensureTourLoop();
@@ -1608,6 +1889,7 @@ function startOrToggleTour({ fromStation = null, forceStart = false } = {}) {
   tourAudio.pause();
   updatePlayButtonUI();
   syncAudioStatusChip();
+  ensureTutorAnimLoop();
 }
 
 function seekTourToMs(targetMs, { autoPlayAudio = false } = {}) {
@@ -1755,9 +2037,11 @@ function toggleLimitAnim() {
   if (limitPlaying) {
     stopLimitAnim();
     updateReadoutsAndValues(lastComputed);
+    ensureTutorAnimLoop();
     return;
   }
   stopDemoAnim();
+  stopTutorAnimLoop();
   state.side = 'right';
   if (state.limitT >= 0.99) state.limitT = 0;
   limitPlaying = true;
@@ -1770,11 +2054,13 @@ function toggleLimitAnim() {
     const eased = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
     state.limitT = startVal + (1 - startVal) * eased;
     state.demoProgress = clamp(state.limitT * 100, 0, 100);
+    tutor.step(0.016, { speaking: false });
     drawLiveUpdate();
     if (p < 1) limitRaf = requestAnimationFrame(tick);
     else {
       stopLimitAnim();
       updateReadoutsAndValues(lastComputed);
+      ensureTutorAnimLoop();
     }
   };
   drawLiveUpdate();
@@ -1790,29 +2076,62 @@ function pointerToWorld(e) {
 }
 
 canvas.addEventListener('pointerdown', (e) => {
-  if (!lastLayout || !lastLayout.handles.length) return;
+  if (!lastLayout) return;
   const { px, py } = pointerToWorld(e);
   const hitBonus = e.pointerType === 'touch' ? 8 : 0;
   let best = null;
   let bestD = Infinity;
-  for (const h of lastLayout.handles) {
-    const d = Math.hypot(px - h.x, py - h.y);
-    if (d <= h.hitR + hitBonus && d < bestD) {
-      bestD = d;
-      best = h;
+  if (lastLayout.handles && lastLayout.handles.length) {
+    for (const h of lastLayout.handles) {
+      const d = Math.hypot(px - h.x, py - h.y);
+      if (d <= h.hitR + hitBonus && d < bestD) {
+        bestD = d;
+        best = h;
+      }
     }
   }
-  if (!best) return;
-  stopDemoAnim();
-  activeHandle = best.id;
-  canvas.classList.add('dragging');
-  try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
-  drawCanvasOnly();
+  if (best) {
+    stopDemoAnim();
+    activeHandle = best.id;
+    lastMathDragPos = { x: px, y: py };
+    canvas.classList.add('dragging');
+    try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+    drawCanvasOnly();
+    return;
+  }
+  if (state.tutorEnabled && !state.theatre && tutor.hit(px, py) === 'tutor') {
+    tutorPointer = { pointerId: e.pointerId, startX: px, startY: py, dragged: false };
+    try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+    canvas.style.cursor = 'grabbing';
+  }
 });
 
 canvas.addEventListener('pointermove', (e) => {
-  if (!activeHandle || !lastLayout) return;
-  const { wx, wy } = pointerToWorld(e);
+  if (!lastLayout) return;
+  const { px, py, wx, wy } = pointerToWorld(e);
+  if (tutorPointer && e.pointerId === tutorPointer.pointerId) {
+    if (!tutorPointer.dragged && Math.hypot(px - tutorPointer.startX, py - tutorPointer.startY) >= 7) {
+      tutorPointer.dragged = true;
+      tutor.beginDrag(tutorPointer.startX, tutorPointer.startY);
+    }
+    if (tutorPointer.dragged) {
+      tutor.moveDrag(px, py, lastLayout.width, lastLayout.height, {
+        compact: lastLayout.width < 860,
+        theatreMode: state.theatre,
+        showInfo: lastLayout.width >= 860 && !state.theatre,
+        tourMode: state.tourActive,
+      });
+      drawCanvasOnly();
+    }
+    return;
+  }
+  if (!activeHandle) {
+    const overHandle = (lastLayout.handles || []).some((h) => Math.hypot(px - h.x, py - h.y) <= h.hitR);
+    const overTutor = state.tutorEnabled && !state.theatre && tutor.hit(px, py) === 'tutor';
+    canvas.style.cursor = (overHandle || overTutor) ? 'grab' : '';
+    return;
+  }
+  lastMathDragPos = { x: px, y: py };
   const ang = snapCircleDeg(angleFromOriginDeg({ x: wx, y: wy }));
   state.activePreset = null;
 
@@ -1853,9 +2172,34 @@ canvas.addEventListener('pointermove', (e) => {
 });
 
 const endDrag = (e) => {
+  if (tutorPointer && e.pointerId === tutorPointer.pointerId) {
+    const tp = tutorPointer;
+    tutorPointer = null;
+    canvas.style.cursor = '';
+    try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+    if (tp.dragged) {
+      tutor.endDrag();
+      drawCanvasOnly();
+      ensureTutorAnimLoop();
+    } else if (e.type === 'pointerup') {
+      const now = performance.now();
+      if (tutor.mode === 'pinned' && now - lastTutorTapAt < 450) {
+        lastTutorTapAt = 0;
+        tutor.resetBubble();
+        tutor.unpinToAuto('fly-in');
+      } else {
+        lastTutorTapAt = now;
+        tutor.cycleBubble(state.teacherMode);
+      }
+      drawCanvasOnly();
+      ensureTutorAnimLoop();
+    }
+    return;
+  }
   if (!activeHandle) return;
   const releasedHandle = activeHandle;
   activeHandle = null;
+  lastMathDragPos = null;
   canvas.classList.remove('dragging');
   try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
   if (
@@ -1868,8 +2212,10 @@ const endDrag = (e) => {
   ) {
     state.dx = lastComputed.snapD.x;
     state.dy = lastComputed.snapD.y;
+    tutor.triggerEureka(2.0);
     markExplored();
     drawLiveUpdate();
+    ensureTutorAnimLoop();
     return;
   }
   markExplored();
@@ -2332,6 +2678,31 @@ document.getElementById('btn-teacher').onclick = () => {
   drawAll();
   if (document.getElementById('modal-quiz').classList.contains('open')) renderQuizModal();
 };
+document.getElementById('btn-tutor-toggle').onclick = () => {
+  toggleTutor();
+};
+document.getElementById('tutor-prompt-pill').onclick = (e) => {
+  e.stopPropagation();
+  tutor.cycleBubble(state.teacherMode);
+  drawCanvasOnly();
+  ensureTutorAnimLoop();
+};
+document.getElementById('tutor-unpin-chip').onclick = (e) => {
+  e.stopPropagation();
+  tutor.unpinToAuto('fly-in');
+  drawCanvasOnly();
+  ensureTutorAnimLoop();
+};
+document.getElementById('tutor-bubble').onclick = (e) => {
+  if (e.target.closest && e.target.closest('#btn-tutor-close')) return;
+  tutor.cycleBubble(state.teacherMode);
+  drawCanvasOnly();
+};
+document.getElementById('btn-tutor-close').onclick = (e) => {
+  e.stopPropagation();
+  tutor.resetBubble();
+  drawCanvasOnly();
+};
 document.getElementById('btn-theatre').onclick = () => { state.theatre = !state.theatre; setOptionsOpen(false); drawAll(); };
 document.getElementById('btn-theatre-exit').onclick = () => { state.theatre = false; drawAll(); };
 document.getElementById('btn-theme').onclick = () => {
@@ -2417,7 +2788,10 @@ document.getElementById('btn-reset').onclick = () => {
   state.zoom = 1;
   Object.assign(state, DEFAULT_PARAMS, SUB_DEFAULTS[state.sub] || {});
   state.activePreset = null;
+  tutor.resetBubble();
+  tutor.requestStage('hop', { forceAuto: true });
   drawAll();
+  ensureTutorAnimLoop();
 };
 
 const demoScrub = document.getElementById('demo-scrub');
@@ -2489,6 +2863,7 @@ document.addEventListener('keydown', (e) => {
     if (document.getElementById('modal-cheatsheet').classList.contains('open')) openCheatSheet(false);
     else if (document.getElementById('modal-quiz').classList.contains('open')) openQuiz(false);
     else if (document.getElementById('drawer-panel').classList.contains('open')) openDrawer(false);
+    else if (tutor.isBubbleOpen()) { tutor.resetBubble(); drawCanvasOnly(); }
     else if (state.theatre) { state.theatre = false; drawAll(); }
     else if (state.tourActive) { exitTour(true); drawAll(); }
     return;
@@ -2504,6 +2879,17 @@ document.addEventListener('keydown', (e) => {
     cycleConsoleMode();
   } else if (e.key === 'f' || e.key === 'F') {
     setZoom(1);
+  } else if (e.key === 'h' || e.key === 'H') {
+    if (!state.theatre) {
+      if (!state.tutorEnabled) {
+        state.tutorEnabled = true;
+        persist();
+        renderChromeText();
+      }
+      tutor.cycleBubble(state.teacherMode);
+      drawCanvasOnly();
+      ensureTutorAnimLoop();
+    }
   }
 });
 
@@ -2536,12 +2922,75 @@ window.__sim = {
   seekTourMs: (ms, autoPlay = false) => {
     if (!state.tourActive) {
       state.tourActive = true;
-      state.tourPaused = !autoPlay;
-      state.demoPlaying = autoPlay;
+    }
+    if (!autoPlay) {
+      state.tourPaused = true;
+      state.demoPlaying = false;
+      cancelTourRaf();
+      tourAudio.pause();
     }
     seekTourToMs(ms, { autoPlayAudio: autoPlay });
   },
   setVoiceEnabled: (on) => setVoiceEnabled(on),
+  toggleTutor: (on) => toggleTutor(on),
+  clickTutor: () => {
+    if (!state.tutorEnabled) toggleTutor(true);
+    tutor.cycleBubble(state.teacherMode);
+    drawCanvasOnly();
+    ensureTutorAnimLoop();
+    return tutor.getSnapshot();
+  },
+  dragTutor: (nx, ny) => {
+    if (!lastLayout) return null;
+    const r = tutor.setManualPosition(
+      Number(nx) * lastLayout.width,
+      Number(ny) * lastLayout.height,
+      lastLayout.width,
+      lastLayout.height,
+      {
+        compact: lastLayout.width < 860,
+        theatreMode: state.theatre,
+        showInfo: lastLayout.width >= 860 && !state.theatre,
+        tourMode: state.tourActive,
+      }
+    );
+    drawCanvasOnly();
+    ensureTutorAnimLoop();
+    return { ...r, ...tutor.getSnapshot() };
+  },
+  resetTutorPosition: () => {
+    tutor.unpinToAuto('fly-in');
+    drawCanvasOnly();
+    ensureTutorAnimLoop();
+    return tutor.getSnapshot();
+  },
+  stepTutorMotion: (sec = 0.6) => {
+    const steps = Math.max(1, Math.ceil((Number(sec) || 0.6) / 0.04));
+    const dt = (Number(sec) || 0.6) / steps;
+    for (let i = 0; i < steps; i++) {
+      tutor.step(dt, { speaking: state.tourActive && state.voiceEnabled && tourAudio.state === AUDIO_STATES.PLAYING });
+      drawCanvasOnly();
+    }
+    return tutor.getSnapshot();
+  },
+  getTutorState: () => ({
+    enabled: state.tutorEnabled,
+    ...tutor.getSnapshot(),
+    bubbleOpen: tutor.isBubbleOpen(),
+    bubbleHidden: Boolean(document.getElementById('tutor-bubble')?.hidden),
+    unpinVisible: !Boolean(document.getElementById('tutor-unpin-chip')?.hidden),
+    promptVisible: !Boolean(document.getElementById('tutor-prompt-pill')?.hidden),
+  }),
+  getTutorOcclusion: () => {
+    if (!lastLayout || !state.tutorEnabled) {
+      return { labelArea: 0, tickArea: 0, dotArea: 0, uiArea: 0, totalArea: 0, hitCount: 0, hits: [] };
+    }
+    const snap = tutor.getSnapshot();
+    const { avoidRects } = collectTutorAvoidRects(lastLayout, getStageDomObstacles(), lastLayout.width, lastLayout.height);
+    return snap.visualRect
+      ? measureAvoidOverlap(snap.visualRect, avoidRects)
+      : { labelArea: 0, tickArea: 0, dotArea: 0, uiArea: 0, totalArea: 0, hitCount: 0, hits: [] };
+  },
   getAudioState: () => tourAudio.getAudioState(),
   getTourScriptManifest: () => getTourScriptManifest(),
   getTourDirectorState: () => (state.tourActive && lastTourFrame ? {
@@ -2564,7 +3013,10 @@ window.__sim = {
     state.zoom = 1;
     Object.assign(state, DEFAULT_PARAMS, SUB_DEFAULTS[state.sub] || {});
     state.activePreset = null;
+    tutor.resetBubble();
+    tutor.requestStage('hop', { forceAuto: true });
     drawAll();
+    ensureTutorAnimLoop();
   },
   getState: () => ({
     ...getSnapshot(),
@@ -2572,6 +3024,7 @@ window.__sim = {
     lang: state.lang,
     theatre: state.theatre,
     teacherMode: state.teacherMode,
+    tutorEnabled: state.tutorEnabled,
     zoom: state.zoom,
     consoleMode: state.consoleMode,
     demoPlaying: state.demoPlaying,
@@ -2603,6 +3056,7 @@ window.__film = {
 
 // Initial render & async audio manifest hydration (graceful silent fallback if offline/missing)
 drawAll();
+ensureTutorAnimLoop();
 tourAudio.loadManifest('./audio/manifest.json').then((manifestData) => {
   if (manifestData && applyAudioManifestTimings(manifestData)) {
     tourAudio.preloadStation(state.lang, state.station);

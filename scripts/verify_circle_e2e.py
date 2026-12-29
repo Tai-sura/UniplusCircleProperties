@@ -40,8 +40,9 @@ def start_server():
         def log_message(self, format, *args):
             pass
 
-    class Reusable(socketserver.TCPServer):
+    class Reusable(socketserver.ThreadingTCPServer):
         allow_reuse_address = True
+        daemon_threads = True
 
     httpd = Reusable(("127.0.0.1", 0), Handler)
     port = httpd.server_address[1]
@@ -878,7 +879,7 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
                     const cr = cv.getBoundingClientRect();
                     const labels = window.__canvasLabels || [];
                     const handles = (window.__sim.getMetrics().handles) || [];
-                    const sels = ['#stage-tele', '.hud', '#stage-zoom', '#stage-mascot', '#reason-bar', '.stage-scale'];
+                    const sels = ['#stage-tele', '.hud', '#stage-zoom', '#reason-bar', '.stage-scale'];
                     const overlays = [];
                     for (const sel of sels) {
                         const el = document.querySelector(sel);
@@ -922,6 +923,9 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
 
             octx.close()
 
+        def is_webkit_blob_media_cancel(url: str) -> bool:
+            return browser_name == "webkit" and (url or "").startswith("blob:")
+
         # 7. Guided Tour, Audio-Master Manifest, Tour Caption Zero-Overlap & Voice Review Page
         tctx = browser.new_context(viewport={"width": 1440, "height": 900}, color_scheme="dark")
         tctx.add_init_script(overlap_hook)
@@ -929,9 +933,20 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
         t_console_errs: list[str] = []
         t_page_errs: list[str] = []
         t_failed_reqs: list[str] = []
-        tpage.on("console", lambda m: t_console_errs.append(m.text) if m.type == "error" else None)
+        tpage.on(
+            "console",
+            lambda m: t_console_errs.append(m.text)
+            if m.type == "error"
+            and not (is_webkit_blob_media_cancel((m.location or {}).get("url", "")) and "Failed to load resource" in m.text)
+            else None,
+        )
         tpage.on("pageerror", lambda e: t_page_errs.append(str(e)))
-        tpage.on("requestfailed", lambda r: t_failed_reqs.append(f"{r.url} ({r.failure})"))
+        tpage.on(
+            "requestfailed",
+            lambda r: t_failed_reqs.append(f"{r.url} ({r.failure})")
+            if not is_webkit_blob_media_cancel(r.url)
+            else None,
+        )
         tpage.goto(f"{base_url}/", wait_until="domcontentloaded")
         tpage.wait_for_function("() => window.__ready === true", timeout=15000)
         tpage.wait_for_function("() => window.__sim.getAudioState().manifestLoaded === true", timeout=10000)
@@ -948,7 +963,7 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
             cap: document.getElementById('ui-tour-caption')?.textContent || '',
             capDisp: getComputedStyle(document.getElementById('ui-tour-caption')).display,
             bodyTour: document.body.dataset.tour,
-            mascot: document.getElementById('stage-mascot')?.getAttribute('src') || '',
+            mascot: window.__sim.getTutorState()?.mascot || '',
         })""")
         if not ts0["st"]["tourActive"] or ts0["bodyTour"] != "1" or ts0["capDisp"] == "none" or not ts0["cap"].strip():
             errors.append(f"{browser_name}/tour: failed to activate tour caption {ts0}")
@@ -1040,6 +1055,9 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
             errors.append(f"{browser_name}/tour: reduced-motion failed errs={rm_errs}")
         rm_ctx.close()
 
+        t_audio_err = tpage.evaluate("() => window.__sim.getAudioState().lastError")
+        if t_audio_err is not None:
+            errors.append(f"{browser_name}/tour: audio lastError={t_audio_err!r}")
         if t_console_errs or t_page_errs or t_failed_reqs:
             errors.append(f"{browser_name}/tour: runtime errors c={t_console_errs} p={t_page_errs} r={t_failed_reqs}")
         tctx.close()
@@ -1084,7 +1102,7 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
                     const cr = cv.getBoundingClientRect();
                     const labels = window.__canvasLabels || [];
                     const handles = (window.__sim.getMetrics().handles) || [];
-                    const sels = ['#stage-tele', '.hud', '#tour-chapter-pill', '#stage-zoom', '#stage-mascot', '#reason-bar', '.stage-scale'];
+                    const sels = ['#stage-tele', '.hud', '#tour-chapter-pill', '#stage-zoom', '#reason-bar', '.stage-scale'];
                     const overlays = [];
                     for (const sel of sels) {
                         const el = document.querySelector(sel);
@@ -1138,6 +1156,211 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
         if shots_dir and browser_name == "chromium":
             vr_page.screenshot(path=str(shots_dir / "desktop_voice_review.png"))
         vr_ctx.close()
+
+        # 8. Interactive Uni+ Bird (Darwin Mascot) E2E Suite
+        bctx = browser.new_context(viewport={"width": 1440, "height": 900}, color_scheme="dark")
+        bctx.add_init_script(overlap_hook)
+        bpage = bctx.new_page()
+        b_errs: list[str] = []
+        bpage.on("pageerror", lambda e: b_errs.append(str(e)))
+        bpage.on(
+            "console",
+            lambda m: b_errs.append(m.text)
+            if m.type == "error"
+            and not (is_webkit_blob_media_cancel((m.location or {}).get("url", "")) and "Failed to load resource" in m.text)
+            else None,
+        )
+        bpage.goto(f"{base_url}/", wait_until="domcontentloaded")
+        bpage.wait_for_function("() => window.__ready === true", timeout=15000)
+        bpage.wait_for_function("() => window.__sim.getAudioState().manifestLoaded === true", timeout=10000)
+        bpage.evaluate("() => window.__sim.stepTutorMotion(0.7)")
+
+        # 8a. Desktop Lab zero occlusion & pure __canvasLabels
+        b0 = bpage.evaluate("""() => ({
+            ts: window.__sim.getTutorState(),
+            occ: window.__sim.getTutorOcclusion(),
+            labels: (window.__canvasLabels || []).map(l => l.text),
+            cvRect: document.getElementById('main-canvas').getBoundingClientRect().toJSON(),
+        })""")
+        if not b0["ts"]["enabled"] or b0["ts"]["mode"] != "auto" or b0["occ"]["totalArea"] > 0:
+            errors.append(f"{browser_name}/tutor-lab: invalid init/occlusion {b0['ts']} occ={b0['occ']}")
+        if any(("小老師" in tx or "達爾文" in tx or "自動站位" in tx or "Tutor" in tx) for tx in b0["labels"]):
+            errors.append(f"{browser_name}/tutor-lab: tutor text leaked into __canvasLabels: {b0['labels']}")
+
+        # 8b. Real canvas pointer drag -> pinned + #tutor-unpin-chip visible -> click restores auto
+        hb = b0["ts"]["hitBox"]
+        cr = b0["cvRect"]
+        sx = cr["left"] + hb["x"] + hb["w"] / 2
+        sy = cr["top"] + hb["y"] + hb["h"] / 2
+        bpage.mouse.move(sx, sy)
+        bpage.mouse.down()
+        bpage.mouse.move(sx + 160, sy - 90, steps=8)
+        bpage.mouse.up()
+        bpage.wait_for_timeout(120)
+        bpage.evaluate("() => window.__sim.stepTutorMotion(0.35)")
+        bp = bpage.evaluate("() => window.__sim.getTutorState()")
+        if bp["mode"] != "pinned" or not bp["unpinVisible"]:
+            errors.append(f"{browser_name}/tutor-drag: expected pinned+unpinVisible, got {bp}")
+        if shots_dir and browser_name == "chromium":
+            bpage.screenshot(path=str(shots_dir / "desktop_tutor_pinned.png"))
+
+        bpage.click("#tutor-unpin-chip")
+        bpage.wait_for_timeout(80)
+        bpage.evaluate("() => window.__sim.stepTutorMotion(0.7)")
+        bu = bpage.evaluate("() => window.__sim.getTutorState()")
+        if bu["mode"] != "auto" or bu["unpinVisible"]:
+            errors.append(f"{browser_name}/tutor-unpin: click #tutor-unpin-chip failed {bu}")
+
+        # 8c. Drag again to pin -> real double-tap restores auto
+        hb2 = bu["hitBox"]
+        sx2 = cr["left"] + hb2["x"] + hb2["w"] / 2
+        sy2 = cr["top"] + hb2["y"] + hb2["h"] / 2
+        bpage.mouse.move(sx2, sy2)
+        bpage.mouse.down()
+        bpage.mouse.move(sx2 + 120, sy2 - 70, steps=6)
+        bpage.mouse.up()
+        bpage.wait_for_timeout(100)
+        bpage.evaluate("() => window.__sim.stepTutorMotion(0.35)")
+        b_pin2 = bpage.evaluate("() => window.__sim.getTutorState()")
+        hb3 = b_pin2["hitBox"]
+        dt_x = cr["left"] + hb3["x"] + hb3["w"] / 2
+        dt_y = cr["top"] + hb3["y"] + hb3["h"] / 2
+        bpage.mouse.dblclick(dt_x, dt_y)
+        bpage.wait_for_timeout(80)
+        bpage.evaluate("() => window.__sim.stepTutorMotion(0.7)")
+        b_dt = bpage.evaluate("() => window.__sim.getTutorState()")
+        if b_dt["mode"] != "auto":
+            errors.append(f"{browser_name}/tutor-dbltap: double-tap did not restore auto {b_dt}")
+
+        # 8d. Keyboard H cycles bubble 0->1->2->0, Escape closes, Teacher Mode caps at 1
+        bpage.keyboard.press("h")
+        bpage.wait_for_timeout(80)
+        b_h1 = bpage.evaluate("""() => ({
+            ts: window.__sim.getTutorState(),
+            bub: document.getElementById('tutor-bubble').getBoundingClientRect().toJSON(),
+            tele: document.getElementById('stage-tele').getBoundingClientRect().toJSON(),
+            cv: document.getElementById('main-canvas').getBoundingClientRect().toJSON(),
+        })""")
+        if b_h1["ts"]["bubbleLevel"] != 1 or b_h1["ts"]["bubbleHidden"]:
+            errors.append(f"{browser_name}/tutor-key: H did not open bubble level 1 {b_h1['ts']}")
+        if (
+            b_h1["bub"]["left"] < b_h1["cv"]["left"] + 4
+            or b_h1["bub"]["right"] > b_h1["cv"]["right"] - 4
+            or b_h1["bub"]["top"] < b_h1["cv"]["top"] + 4
+            or b_h1["bub"]["bottom"] > b_h1["cv"]["bottom"] - 4
+        ):
+            errors.append(f"{browser_name}/tutor-bubble-bounds: bubble outside canvas {b_h1['bub']} vs {b_h1['cv']}")
+        if check_ov(
+            {"left": b_h1["bub"]["left"], "top": b_h1["bub"]["top"], "right": b_h1["bub"]["right"], "bottom": b_h1["bub"]["bottom"]},
+            {"left": b_h1["tele"]["left"], "top": b_h1["tele"]["top"], "right": b_h1["tele"]["right"], "bottom": b_h1["tele"]["bottom"]},
+        ) > 4:
+            errors.append(f"{browser_name}/tutor-bubble-tele: bubble overlaps #stage-tele {b_h1['bub']} vs {b_h1['tele']}")
+        if shots_dir and browser_name == "chromium":
+            bpage.screenshot(path=str(shots_dir / "desktop_tutor_bubble.png"))
+
+        bpage.keyboard.press("h")
+        bpage.wait_for_timeout(60)
+        if bpage.evaluate("() => window.__sim.getTutorState().bubbleLevel") != 2:
+            errors.append(f"{browser_name}/tutor-key: second H did not advance to level 2")
+        bpage.keyboard.press("Escape")
+        bpage.wait_for_timeout(60)
+        esc_st = bpage.evaluate("() => ({ t: window.__sim.getTutorState(), s: window.__sim.getState() })")
+        if esc_st["t"]["bubbleLevel"] != 0 or esc_st["s"]["theatre"] or esc_st["s"]["station"] != 1:
+            errors.append(f"{browser_name}/tutor-esc: Escape should close bubble only {esc_st}")
+
+        bpage.evaluate("() => window.__sim.setTeacherMode(true)")
+        bpage.keyboard.press("h")
+        bpage.wait_for_timeout(60)
+        tm_title = bpage.evaluate("() => document.getElementById('tb-title')?.textContent || ''")
+        bpage.keyboard.press("h")
+        bpage.wait_for_timeout(60)
+        tm_lvl = bpage.evaluate("() => window.__sim.getTutorState().bubbleLevel")
+        if "教師提問卡" not in tm_title or tm_lvl != 0:
+            errors.append(f"{browser_name}/tutor-teacher: expected 1-level teacher prompt, title={tm_title!r} lvl={tm_lvl}")
+        bpage.evaluate("() => window.__sim.setTeacherMode(false)")
+
+        # 8e. Options toggle #btn-tutor-toggle & ?tutor=0 deep link
+        bpage.click("#btn-options")
+        bpage.wait_for_selector("#options-popover:not([hidden])", timeout=3000)
+        bpage.click("#btn-tutor-toggle")
+        bpage.wait_for_timeout(60)
+        if bpage.evaluate("() => window.__sim.getState().tutorEnabled"):
+            errors.append(f"{browser_name}/tutor-toggle: failed to disable tutor")
+        bpage.click("#btn-tutor-toggle")
+        bpage.wait_for_timeout(60)
+        if not bpage.evaluate("() => window.__sim.getState().tutorEnabled"):
+            errors.append(f"{browser_name}/tutor-toggle: failed to re-enable tutor")
+        bpage.click("#btn-options")
+
+        # 8f. Active Tour drag keeps tour running + station switch auto-restores + moods c2-2/c2-4
+        bpage.click("#btn-tour")
+        bpage.evaluate("() => window.__sim.stepTutorMotion(0.7)")
+        bt_init = bpage.evaluate("() => ({ ts: window.__sim.getTutorState(), cv: document.getElementById('main-canvas').getBoundingClientRect().toJSON() })")
+        thb = bt_init["ts"]["hitBox"]
+        tcr = bt_init["cv"]
+        tsx = tcr["left"] + thb["x"] + thb["w"] / 2
+        tsy = tcr["top"] + thb["y"] + thb["h"] / 2
+        bpage.mouse.move(tsx, tsy)
+        bpage.mouse.down()
+        bpage.mouse.move(tsx + 140, tsy - 60, steps=6)
+        bpage.mouse.up()
+        bpage.wait_for_timeout(80)
+        bt_drag = bpage.evaluate("() => ({ st: window.__sim.getState(), ts: window.__sim.getTutorState() })")
+        if not bt_drag["st"]["tourActive"] or bt_drag["st"]["tourPaused"] or bt_drag["ts"]["mode"] != "pinned":
+            errors.append(f"{browser_name}/tutor-tour-drag: dragging bird paused tour or failed pin {bt_drag}")
+
+        bpage.evaluate("() => { window.__sim.seekTourMs(141600, false); window.__sim.stepTutorMotion(0.7); }")
+        bt_22 = bpage.evaluate("() => ({ ts: window.__sim.getTutorState(), occ: window.__sim.getTutorOcclusion() })")
+        if bt_22["ts"]["mode"] != "auto" or bt_22["ts"]["mascot"] != "darwin_warn" or not bt_22["ts"]["trap"] or bt_22["occ"]["totalArea"] > 0:
+            errors.append(f"{browser_name}/tutor-tour-c2-2: invalid state/occlusion {bt_22}")
+        if shots_dir and browser_name == "chromium":
+            bpage.screenshot(path=str(shots_dir / "desktop_tour_bird_c2_2.png"))
+
+        bpage.evaluate("() => { window.__sim.seekTourMs(174860, false); window.__sim.stepTutorMotion(0.7); }")
+        bt_24 = bpage.evaluate("() => window.__sim.getTutorState()")
+        if bt_24["mascot"] != "darwin_victory":
+            errors.append(f"{browser_name}/tutor-tour-c2-4: expected darwin_victory, got {bt_24}")
+        if shots_dir and browser_name == "chromium":
+            bpage.screenshot(path=str(shots_dir / "desktop_tour_bird_c2_4.png"))
+
+        b_audio_err = bpage.evaluate("() => window.__sim.getAudioState().lastError")
+        if b_audio_err is not None:
+            errors.append(f"{browser_name}/tutor-runtime: audio lastError={b_audio_err!r}")
+        if b_errs:
+            errors.append(f"{browser_name}/tutor-runtime: {b_errs}")
+        bctx.close()
+
+        # 8g. ?tutor=0 deep link verification
+        qctx = browser.new_context(viewport={"width": 1280, "height": 800})
+        qpage = qctx.new_page()
+        qpage.goto(f"{base_url}/?tutor=0", wait_until="domcontentloaded")
+        qpage.wait_for_function("() => window.__ready === true", timeout=15000)
+        q_ts = qpage.evaluate("() => ({ en: window.__sim.getState().tutorEnabled, hid: document.getElementById('tutor-bubble').hidden })")
+        if q_ts["en"] or not q_ts["hid"]:
+            errors.append(f"{browser_name}/tutor-deeplink: ?tutor=0 failed {q_ts}")
+        qctx.close()
+
+        # 8h. Mobile 390x844 Lab + Tour c3-4 WA safe zone & zero label occlusion
+        mctx = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2)
+        mctx.add_init_script(overlap_hook)
+        mpage = mctx.new_page()
+        mpage.goto(f"{base_url}/", wait_until="domcontentloaded")
+        mpage.wait_for_function("() => window.__ready === true", timeout=15000)
+        mpage.wait_for_function("() => window.__sim.getAudioState().manifestLoaded === true", timeout=10000)
+        mpage.evaluate("() => window.__sim.stepTutorMotion(0.7)")
+        mlab = mpage.evaluate("() => ({ ts: window.__sim.getTutorState(), occ: window.__sim.getTutorOcclusion(), cv: document.getElementById('main-canvas').getBoundingClientRect().toJSON() })")
+        if mlab["occ"]["labelArea"] > 0 or (mlab["ts"]["x"] > mlab["cv"]["width"] - 82 and mlab["ts"]["y"] > mlab["cv"]["height"] - 86):
+            errors.append(f"{browser_name}/tutor-mobile-lab: occlusion or WA zone violation {mlab}")
+        if shots_dir and browser_name == "chromium":
+            mpage.screenshot(path=str(shots_dir / "mobile_tutor_lab.png"))
+
+        mpage.evaluate("() => { window.__sim.seekTourMs(238070, false); window.__sim.stepTutorMotion(0.7); }")
+        mtour = mpage.evaluate("() => ({ ts: window.__sim.getTutorState(), occ: window.__sim.getTutorOcclusion(), cv: document.getElementById('main-canvas').getBoundingClientRect().toJSON() })")
+        if mtour["occ"]["labelArea"] > 0 or (mtour["ts"]["x"] > mtour["cv"]["width"] - 82 and mtour["ts"]["y"] > mtour["cv"]["height"] - 86):
+            errors.append(f"{browser_name}/tutor-mobile-tour: occlusion or WA zone violation {mtour}")
+        if shots_dir and browser_name == "chromium":
+            mpage.screenshot(path=str(shots_dir / "mobile_tour_bird_c3_4.png"))
+        mctx.close()
     finally:
         browser.close()
 
