@@ -708,6 +708,93 @@ mark.tour-kw {
   background: rgba(180, 83, 9, 0.14);
   color: #92400E;
 }
+
+/* Plan A Dynamic Tour Audio-Visual Sync Styles */
+.tour-chapter-pill {
+  position: absolute;
+  left: 16px;
+  top: 54px;
+  z-index: 4;
+  pointer-events: none;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: rgba(20, 14, 7, 0.90);
+  border: 1px solid var(--gold-line);
+  color: var(--gold);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(4px);
+  white-space: nowrap;
+}
+:root[data-theme="light"] .tour-chapter-pill {
+  background: rgba(255, 253, 249, 0.96);
+  border-color: var(--gold-line);
+  color: var(--gold);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.14);
+}
+.tour-chapter-pill[hidden] { display: none !important; }
+
+.metric-box {
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
+}
+.metric-box.tour-pulse {
+  border-color: var(--gold-line);
+  background: rgba(255, 213, 138, 0.12);
+  box-shadow: 0 0 0 1px rgba(255, 213, 138, 0.34), 0 0 12px rgba(255, 213, 138, 0.22);
+}
+:root[data-theme="light"] .metric-box.tour-pulse {
+  background: var(--gold-bg);
+  border-color: var(--gold-line);
+  box-shadow: 0 0 0 1px rgba(217, 119, 6, 0.28), 0 0 10px rgba(217, 119, 6, 0.16);
+}
+.formula-card {
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
+}
+.formula-card.tour-pulse {
+  border-color: var(--gold-line);
+  background: rgba(255, 213, 138, 0.14);
+  box-shadow: 0 0 0 1px rgba(255, 213, 138, 0.34), 0 0 14px rgba(255, 213, 138, 0.24);
+}
+:root[data-theme="light"] .formula-card.tour-pulse {
+  background: var(--gold-bg);
+  border-color: var(--gold-line);
+  box-shadow: 0 0 0 1px rgba(217, 119, 6, 0.28), 0 0 12px rgba(217, 119, 6, 0.16);
+}
+#reason-bar {
+  transition: border-color 0.22s ease, box-shadow 0.22s ease;
+}
+#reason-bar.tour-reason-pulse {
+  border-color: var(--gold-line);
+  box-shadow: 0 0 0 1px rgba(255, 213, 138, 0.32), 0 0 16px rgba(255, 213, 138, 0.24);
+}
+:root[data-theme="light"] #reason-bar.tour-reason-pulse {
+  border-color: var(--gold-line);
+  box-shadow: 0 0 0 1px rgba(217, 119, 6, 0.26), 0 0 14px rgba(217, 119, 6, 0.18);
+}
+
+@keyframes clauseFadeIn {
+  from { opacity: 0.25; transform: translateY(2px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.tour-caption-line.clause-swap {
+  animation: clauseFadeIn 0.22s ease-out;
+}
+
+@keyframes mascotPop {
+  0% { transform: translateY(-50%) scale(1); }
+  40% { transform: translateY(calc(-50% - 8px)) scale(1.06); }
+  100% { transform: translateY(-50%) scale(1); }
+}
+@keyframes mascotWarn {
+  0% { transform: translateY(-50%) rotate(0deg); }
+  25% { transform: translateY(-50%) rotate(-5deg); }
+  60% { transform: translateY(-50%) rotate(4deg); }
+  100% { transform: translateY(-50%) rotate(0deg); }
+}
+.stage-mascot.mascot-pop { animation: mascotPop 0.42s ease-out; }
+.stage-mascot.mascot-warn { animation: mascotWarn 0.44s ease-in-out; }
 .ico-btn.tour-play-cta {
   border-color: rgba(255, 213, 138, 0.62);
   background: linear-gradient(180deg, #3c2b12 0%, #24190a 100%);
@@ -1249,6 +1336,7 @@ body:not(.theatre-mode)[data-console-mode="hidden"] .bar { border-top: 0; border
 
   .stage { aspect-ratio: 4 / 3.9; border-radius: 16px; }
   .hud { left: 10px; top: 8px; max-width: calc(100% - 92px); }
+  .tour-chapter-pill { left: 10px; top: 44px; font-size: 10px; padding: 3px 9px; }
   .stitle { font-size: 12.2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .stage-tele, .stage-mascot, .stage-scale { display: none !important; }
   .stage-zoom { top: 8px; right: 8px; padding: 2px; gap: 2px; }
@@ -1304,6 +1392,7 @@ body:not(.theatre-mode)[data-console-mode="hidden"] .bar { border-top: 0; border
 
 /* Short Landscape Phone (844x390): single slim top row */
 @media (max-height: 450px) and (max-width: 920px) {
+  .tour-chapter-pill { display: none !important; }
   body:not(.theatre-mode) #app { padding: 3px 8px 10px; gap: 3px; }
   body:not(.theatre-mode) .top {
     flex-direction: row; align-items: center; padding: 2px 6px; gap: 6px; flex-wrap: nowrap;
@@ -1441,6 +1530,8 @@ body.theatre-mode #demo-badge, body[data-theatre="1"] #demo-badge { display: non
         <div class="kicker" id="ui-hud-kicker">第 2 站</div>
         <div class="stitle" id="ui-hud-title">圓心角・半圓：圓心角兩倍</div>
       </div>
+
+      <div class="tour-chapter-pill" id="tour-chapter-pill" hidden aria-hidden="true"></div>
 
       <div class="stage-zoom" id="stage-zoom" role="group" aria-label="縮放控制">
         <button type="button" class="sz-btn sz-toggle" id="btn-zoom-toggle" aria-expanded="false" aria-label="縮放選單">
