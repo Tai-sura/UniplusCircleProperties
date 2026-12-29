@@ -1187,7 +1187,11 @@ body:not(.theatre-mode)[data-console-mode="hidden"] .bar { border-top: 0; border
 
   .lab-dock { padding: 6px 8px; }
   .dock-tag { min-width: 56px; font-size: 10px; }
-  .dock-pills { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-right: 4px; }
+  .dock-pills {
+    flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-right: 18px;
+    -webkit-mask-image: linear-gradient(to right, #000 88%, transparent 100%);
+    mask-image: linear-gradient(to right, #000 88%, transparent 100%);
+  }
   .dock-pills::-webkit-scrollbar { display: none; }
   .dock-pill { flex: 0 0 auto; min-height: 38px; padding: 4px 9px; font-size: 11.2px; }
   .btn-options { min-height: 38px; padding: 0 9px; }
