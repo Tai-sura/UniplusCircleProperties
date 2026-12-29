@@ -105,10 +105,10 @@ const ENUM_ALLOWLIST = {
   side: ['left', 'right'],
 };
 
-const BOOL_ALLOWLIST = ['trapOABC', 'offCentre', 'lockEqual', 'theatre', 'debug'];
+const BOOL_ALLOWLIST = ['trapOABC', 'offCentre', 'lockEqual', 'theatre', 'debug', 'tour', 'voice'];
 
 export function parseWhitelistedQuery(search = '') {
-  const out = { patch: {}, station: null, sub: null, theme: null, lang: null, theatre: null, preset: null, debug: false };
+  const out = { patch: {}, station: null, sub: null, theme: null, lang: null, theatre: null, tour: null, voice: null, preset: null, debug: false };
   if (!search || typeof search !== 'string') return out;
   const qs = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
 
@@ -134,6 +134,8 @@ export function parseWhitelistedQuery(search = '') {
       const b = rawVal === '1' || rawVal === 'true';
       if (rawVal === '1' || rawVal === '0' || rawVal === 'true' || rawVal === 'false') {
         if (key === 'theatre') out.theatre = b;
+        else if (key === 'tour') out.tour = b;
+        else if (key === 'voice') out.voice = b;
         else if (key === 'debug') out.debug = b;
         else out.patch[key] = b;
       }
@@ -166,6 +168,7 @@ export function loadProgress(stationKeys = ['s0', 's1', 's2', 's3'], quizLen = 1
 
     const lang = parsed.lang === 'en' ? 'en' : parsed.lang === 'zh-HK' ? 'zh-HK' : null;
     const theme = parsed.theme === 'light' ? 'light' : parsed.theme === 'dark' ? 'dark' : null;
+    const voiceEnabled = typeof parsed.voiceEnabled === 'boolean' ? parsed.voiceEnabled : true;
     const bestScore = Number.isInteger(parsed.bestScore) && parsed.bestScore >= 0 && parsed.bestScore <= 999 ? parsed.bestScore : 0;
 
     const mastery = {};
@@ -185,13 +188,13 @@ export function loadProgress(stationKeys = ['s0', 's1', 's2', 's3'], quizLen = 1
         if (a === 0 || a === 1 || a === 2 || a === 3) quizAnswers[i] = a;
       }
     }
-    return { version: STORAGE_SCHEMA_VERSION, lang, theme, bestScore, mastery, quizAnswers };
+    return { version: STORAGE_SCHEMA_VERSION, lang, theme, voiceEnabled, bestScore, mastery, quizAnswers };
   } catch (_) {
     return null;
   }
 }
 
-export function saveProgress({ lang, theme, bestScore, mastery, quizAnswers }) {
+export function saveProgress({ lang, theme, voiceEnabled = true, bestScore, mastery, quizAnswers }) {
   try {
     if (typeof localStorage === 'undefined') return false;
     const safeMastery = {};
@@ -206,6 +209,7 @@ export function saveProgress({ lang, theme, bestScore, mastery, quizAnswers }) {
       version: STORAGE_SCHEMA_VERSION,
       lang: lang === 'en' ? 'en' : 'zh-HK',
       theme: theme === 'light' ? 'light' : 'dark',
+      voiceEnabled: voiceEnabled !== false,
       bestScore: Number.isInteger(bestScore) ? Math.max(0, Math.min(999, bestScore)) : 0,
       mastery: safeMastery,
       quizAnswers: Array.isArray(quizAnswers) ? quizAnswers.map((a) => (a >= 0 && a <= 3 ? a : null)) : [],

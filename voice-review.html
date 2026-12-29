@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Uni+ 圓形宇宙 V1.1 — 雙語語音試聽審核頁（8 軌）</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='11' fill='none' stroke='%23ffd58a' stroke-width='2.6'/%3E%3Ccircle cx='16' cy='16' r='2.8' fill='%238ce2b0'/%3E%3C/svg%3E">
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:22px 18px 48px; font-family:"PingFang HK","Noto Sans HK","Microsoft JhengHei",system-ui,sans-serif; background:radial-gradient(circle at 18% 0%,#23190f 0%,#090806 46%),#090806; color:#f6e7cc; line-height:1.48; }
+  .wrap { max-width:1280px; margin:0 auto; }
+  .top-row { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:14px; }
+  .brand-line { display:flex; align-items:center; gap:10px; }
+  .brand-line img { height:26px; width:auto; }
+  a.back { display:inline-block; color:#ffd58a; text-decoration:none; font-size:13px; font-weight:700; border:1px solid rgba(255,213,138,.4); padding:7px 14px; border-radius:9px; background:#1b150e; }
+  a.back:hover { background:#312412; }
+  h1 { margin:0 0 6px; font-size:22px; color:#fff4df; }
+  .sub { color:#c4b296; font-size:13px; margin-bottom:16px; }
+  .checklist { background:rgba(255,213,138,.08); border:1px solid rgba(255,213,138,.28); border-radius:12px; padding:12px 16px; margin-bottom:16px; font-size:12.8px; }
+  .checklist strong { color:#ffd58a; }
+  .toolbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:20px; padding:11px 14px; background:#14100b; border:1px solid rgba(255,210,150,.18); border-radius:11px; }
+  button { background:#ffd58a; color:#14100b; border:0; border-radius:8px; padding:6px 12px; font-weight:700; font-size:12.5px; cursor:pointer; }
+  button.secondary { background:#1f1912; color:#f6e7cc; border:1px solid rgba(255,210,150,.22); }
+  .smoke-banner { background:#0e2920; border:1px solid #4ae39e; border-radius:10px; padding:10px 14px; margin-bottom:16px; font-size:13px; color:#d2fae7; }
+  .station { margin-bottom:26px; }
+  .station h2 { font-size:16px; color:#ffd58a; border-bottom:1px solid rgba(255,210,150,.22); padding-bottom:6px; margin:0 0 12px; }
+  .grid { display:grid; grid-template-columns:1fr; gap:14px; }
+  .track-card { background:#14100b; border:1px solid rgba(255,210,150,.18); border-radius:13px; padding:14px; display:flex; flex-direction:column; gap:10px; }
+  .track-head { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap; }
+  .role-tag { display:inline-block; font-size:11px; font-weight:700; padding:2px 8px; border-radius:5px; margin-right:6px; }
+  .role-tag.tour_zh { background:#b8842d; color:#fff; }
+  .role-tag.tour_en { background:#207d57; color:#fff; }
+  .badge { font-size:11px; padding:3px 9px; border-radius:999px; white-space:nowrap; font-family:ui-monospace,monospace; }
+  .badge.ok { background:#123326; color:#8ce2b0; border:1px solid rgba(140,226,176,.42); }
+  .badge.pending { background:#282118; color:#b9a88c; }
+  .meta-line { font-size:11.5px; color:#a39379; font-family:ui-monospace,monospace; }
+  .player-row { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+  audio { height:38px; flex:1; min-width:220px; }
+  .muted { font-size:12px; color:#9e8e74; flex:1; }
+  .signoff { font-size:12.5px; font-weight:700; display:flex; align-items:center; gap:6px; white-space:nowrap; cursor:pointer; color:#f6e7cc; }
+  .tbl-wrap { width:100%; overflow-x:auto; }
+  .cue-tbl { width:100%; border-collapse:collapse; font-size:12.3px; min-width:620px; }
+  .cue-tbl th { text-align:left; font-size:11px; color:#b9a88c; padding:6px 8px; border-bottom:1px solid rgba(255,210,150,.18); }
+  .cue-tbl td { vertical-align:top; padding:8px; border-bottom:1px solid rgba(255,210,150,.09); }
+  .c-time { width:146px; white-space:nowrap; }
+  .c-lbl { margin-top:4px; font-size:11px; color:#a8967c; }
+  .cue-jump { background:#261d12; color:#ffd58a; border:1px solid rgba(255,213,138,.4); border-radius:6px; padding:3px 8px; font-size:11px; font-family:ui-monospace,monospace; }
+  .cue-jump:hover { background:#3a2b17; }
+  .c-sub { width:34%; color:#f6e7cc; }
+  .c-tts { width:34%; color:#d4c4a9; }
+  .c-risk { width:18%; }
+  mark.kw { background:rgba(255,213,138,.18); color:#ffe2a6; border-radius:4px; padding:0 3px; }
+  .pill { display:inline-block; background:#241c12; color:#ffd58a; border:1px solid rgba(255,213,138,.28); padding:1px 6px; border-radius:4px; font-size:11px; margin:0 3px 3px 0; }
+  .foot { margin-top:26px; text-align:center; font-size:12px; color:#9e8e74; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top-row">
+    <div class="brand-line">
+      <img src="./assets/logo/Uniplus_Edu_Logo_transparent.png" alt="Uni+ Education">
+      <span style="color:#b9a88c;font-size:12.5px;font-weight:700;">Stop Point 3b · 人耳試聽簽收台</span>
+    </div>
+    <a class="back" href="./index.html">← 返回 Uni+ 圓形宇宙</a>
+  </div>
+  <h1>Uni+ 圓形宇宙 V1.1 — 雙語語音試聽審核頁（8 軌 · 16 節）</h1>
+  <div class="sub">粵語女聲：<code>Cantonese_ProfessionalHost（F)</code> @ 1.02× · 英文男聲：<code>English_WiseScholar</code> @ 1.00× · 母帶標準：-20.5 LUFS（Peak ≤ -1.5 dBFS · 48 kHz / 128 kbps / Mono）</div>
+  <div class="checklist">
+    <strong>重點耳審詞清單：</strong>① <code>設線／設點／設弦角</code>（切線／切點／切弦角，確認讀 cit3）；② <code>誰線／誰值</code>（垂線／垂直，確認讀 seoi4 zik6）；③ <code>值角</code>（直角，確認讀 zik6 gok3）；④ <code>重疊形</code>（確認讀 cung4 dip6）；⑤ <code>對稱</code>（確認讀 deoi3 cing3）；⑥ <code>眾服</code>（中伏，確認讀 zung3 fuk6）；⑦ <code>四點共圓</code> 及各單字母頂點（O / A / B / C / D / E / F / K / P / S）。
+  </div>
+  <div class="toolbar">
+    <span style="font-size:12.5px;color:#c4b296;">全域語速：</span>
+    <button type="button" class="secondary" onclick="setSpeed(0.85)">0.85×</button>
+    <button type="button" onclick="setSpeed(1.0)">1.0×</button>
+    <button type="button" class="secondary" onclick="setSpeed(1.15)">1.15×</button>
+    <span id="progressCount" style="margin-left:auto;font-size:13px;color:#ffd58a;font-weight:700;">0 / 8 已通過</span>
+    <button type="button" class="secondary" id="copyBtn" onclick="copyReport()">複製簽收 JSON</button>
+  </div>
+  
+  
+            <section class="station">
+              <h2>Station 1 · 弦與圓心 (Chords &amp; Centre)</h2>
+              <div class="grid">
+                <article class="track-card" data-track="tour_zh_00_s0">
+                  <div class="track-head">
+                    <div>
+                      <span class="role-tag tour_zh">廣東話女聲</span>
+                      <strong>第 1 站：弦與圓心</strong>
+                    </div>
+                    <span class="badge ok">-20.49 LUFS · Peak -1.96 dBFS · 60.00s · 48kHz/128k</span>
+                  </div>
+                  <div class="meta-line">Cantonese_ProfessionalHost（F) · speed 1.02 · audio/tour_zh/00-s0.mp3</div>
+                  <div class="player-row">
+                    <audio id="aud_tour_zh_00_s0" controls preload="metadata" src="./audio/tour_zh/00-s0.mp3"></audio>
+                    <label class="signoff"><input type="checkbox" class="approve-cb" data-id="tour_zh_00_s0" /> 人耳通過</label>
+                  </div>
+                  <div class="tbl-wrap">
+                    <table class="cue-tbl">
+                      <thead>
+                        <tr><th>節點 / 跳播</th><th>畫面字幕</th><th>TTS 實際送讀稿</th><th>重點檢查詞</th></tr>
+                      </thead>
+                      <tbody>
+                    <tr>
+                      <td class="c-time"><button type="button" class="cue-jump" data-audio="aud_tour_zh_00_s0" data-time="0.000">▶ 0:00.0–0:18.4</button><div class="c-lbl">c0-1 · 垂徑平分 3-4-5</div></td>
+                      <td class="c-sub">歡迎嚟到 Uni+ 圓形宇宙！先睇第 1 站：<mark class="kw">弦與圓心</mark>。半徑 <mark class="kw">R = 5</mark>，由圓心 O 向長 <mark class="kw">8</mark> 嘅弦 AB 畫垂線，即刻平分成兩段 <mark class="kw">4</mark>，仲順便砌出經典 <mark class="kw">3-4-5 直角三角形</mark>！</td>
+                      <td class="c-tts">歡迎嚟到，UniPlus 圓形宇宙。先睇第一站，弦與圓心。半徑係五。由圓心 O 向弦 A B 畫一條誰線。即刻將長八嘅弦，一分為二。左右兩邊都係四。仲順便砌出，三四五值角三角形。</td>
+                      <td class="c-risk"><span class="pill">UniPlus</span><span class="pill">誰線</span><span class="pill">值角三角形</span><span class="pill">圓心 O</span></td>
+                    </tr>
+                    <tr>
+                      <td class="c-time"><button type="button" class="cue-jump" data-audio="aud_tour_zh_00_s0" data-time="18.424">▶ 0:18.4–0:33.5</button><div class="c-lbl">c0-2 · 偏離圓心反例</div></td>
+                      <td class="c-sub">小心考試陷阱！開咗<mark class="kw">偏離圓心</mark>開關，將 P 移開圓心 O：就算依然垂直條弦，左邊 <mark class="kw">AF = 6</mark>、右邊 <mark class="kw">FB = 2</mark>，根本唔平分！記住，「過圓心」同「垂直」缺一不可。</td>
+                      <td class="c-tts">小心考試陷阱呀。開咗偏離圓心開關。將點 P 移開圓心 O。就算依然誰值條弦。左邊長六，右邊得二，根本唔平分。記住呀，過圓心同誰值，兩個條件缺一不可。</td>
+                      <td class="c-risk"><span class="pill">誰值</span><span class="pill">點 P</span><span class="pill">圓心 O</span></td>
+                    </tr>
+                    <tr>
+                      <td class="c-time"><button type="button" class="cue-jump" data-audio="aud_tour_zh_00_s0" data-time="33.531">▶ 0:33.5–0:46.9</button><div class="c-lbl">c0-3 · 等弦等距鎖定</div></td>
+                      <td class="c-sub">跟住睇<mark class="kw">等弦等距</mark>：鎖實弦 CD 同弦 AB 一樣長，無論點樣轉動條弦，兩條弦距圓心 O 永遠都係 <mark class="kw">3.21</mark>——等長就必然等距！</td>
+                      <td class="c-tts">跟住睇等弦同距離。鎖實弦 C D，同弦 A B 一樣長。無論你點樣轉動條弦。兩條弦距離圓心 O，都係三點二一。長度一樣，距離就一定相等。</td>
+                      <td class="c-risk"><span class="pill">等弦</span><span class="pill">弦 C D</span><span class="pill">三點二一</span></td>
+                    </tr>
+                    <tr>
+                      <td class="c-time"><button type="button" class="cue-jump" data-audio="aud_tour_zh_00_s0" data-time="46.898">▶ 0:46.9–1:00.0</button><div class="c-lbl">c0-4 · 愈近圓心愈長</div></td>
+                      <td class="c-sub">而家解鎖拉長弦 CD：條弦一變長，距離圓心就愈縮愈近！所以記住：<mark class="kw">弦愈近圓心愈長</mark>，成隻圓最長嘅弦就係<mark class="kw">直徑</mark>。</td>
+                      <td class="c-tts">而家解鎖，將弦 C D 拉長啲。你睇下，條弦一變長，距離圓心就愈縮愈近。所以記住，弦愈近圓心愈長。成隻圓形入面最長嘅弦，就係直徑。</td>
+                      <td class="c-risk"><span class="pill">直徑</span><span class="pill">圓形</span><span class="pill">弦愈近圓心愈長</span></td>
+                    </tr></tbody>
+                    </table>
+                  </div>
+                </article>
+                
+                <article class="track-card" data-track="tour_en_00_s0">
+                  <div class="track-head">
+                    <div>
+                      <span class="role-tag tour_en">English Male</span>
+                      <strong>Station 1: Chords &amp; Centre</strong>
+                    </div>
+                    <span class="badge ok">-20.5 LUFS · Peak -2.05 dBFS · 61.03s · 48kHz/128k</span>
+                  </div>
+                  <div class="meta-line">English_WiseScholar · speed 1.0 · audio/tour_en/00-s0.mp3</div>
+                  <div class="player-row">
+                    <audio id="aud_tour_en_00_s0" controls preload="metadata" src="./audio/tour_en/00-s0.mp3"></audio>
+                    <label class="signoff"><input type="checkbox" class="approve-cb" data-id="tour_en_00_s0" /> 人耳通過</label>
+                  </div>
+                  <div class="tbl-wrap">
+                    <table class="cue-tbl">
+                      <thead>
+                        <tr><th>節點 / 跳播</th><th>畫面字幕</th><th>TTS 實際送讀稿</th><th>重點檢查詞</th></tr>
+                      </thead>
+                      <tbody>
+                    <tr>
+                      <td class="c-time"><button type="button" class="cue-jump" data-audio="aud_tour_en_00_s0" data-time="0.000">▶ 0:00.0–0:17.2</button><div class="c-lbl">c0-1 · Perp. Bisector 3-4-5</div></td>
+                      <td class="c-sub">Welcome to Uni+ Circle Universe! Station 1: <mark class="kw">Chords &amp; Centre</mark>. With <mark class="kw">R = 5</mark>, dropping a perpendicular from O to chord AB of length <mark class="kw">8</mark> splits it into <mark class="kw">4</mark> and <mark class="kw">4</mark>, forming a classic <mark class="kw">3-4-5 right triangle</mark>!</td>
+                      <td class="c-tts">Welcome to UniPlus Circle Universe. Let&#x27;s start with Station 1, Chords and Centre. With radius five, dropping a perpendicular from centre O to chord A B of length eight splits it evenly into four and four, forming a classic three-four-five right triangle.</td>
+                      <td class="c-risk"><span class="pill">UniPlus</span><span class="pill">chord A B</span></td>
+                    </tr>
+                    <tr>
+                      <td class="c-time"><button type="button" class="cue-jump" data-audio="aud_tour_en_00_s0" data-time="17.247">▶ 0:17.2–0:33.5</button><div class="c-lbl">c0-2 · Off-Centre Trap</div></td>
+                      <td class="c-sub">Watch this exam trap! Shift <mark class="kw">P off centre O</mark>: even though the line stays perpendicular to the chord, <mark class="kw">AF = 6</mark> while <mark class="kw">FB = 2</mark> — no bisection! Both <mark class="kw">from centre</mark> and <mark class="kw">perpendicular</mark> are required.</td>
+                      <td class="c-tts">Watch this exam trap. Shift point P away from centre O. Even though the line stays perpendicular to the chord, A F is six while F B is two. It does not bisect. Both from centre and perpendicular are strictly required.</td>
+                      <td class="c-risk"><span class="pill">A F</span><span class="pill">F B</span><span class="pill">bisect</span></td>
+                    </tr>
+                    <tr>
+                      <td class="c-time"><button type="button" class="cue-jump" data-audio="aud_tour_en_00_s0" data-time="33.457">▶ 0:33.5–0:49.1</button><div class="c-lbl">c0-3 · Equal Chords Lock</div></td>
+                      <td class="c-sub">Next, <mark class="kw">equal chords are equidistant</mark> from centre O. Lock <mark class="kw">CD = AB</mark> and rotate it around the circle — both distances from O stay fixed at <mark class="kw">3.21</mark>!</td>
+                      <td class="c-tts">Next, equal chords are equidistant from the centre. Lock chord C D equal to A B and rotate it around the circle. Both distances from O stay fixed at three point two one. Equal length always means equal distance.</td>
+                      <td class="c-risk"><span class="pill">equidistant</span><span class="pill">chord C D</span></td>
+                    </tr>
+                    <tr>
+                      <td class="c-time"><button type="button" class="cue-jump" data-audio="aud_tour_en_00_s0" data-time="49.137">▶ 0:49.1–1:01.0</button><div class="c-lbl">c0-4 · Closer Means Longer</div></td>
+                      <td class="c-sub">Now unlock and stretch chord CD wider: as the chord grows, its distance from O shrinks! <mark class="kw">Closer chords are longer</mark>, and the longest chord is the <mark class="kw">diameter</mark>.</td>
+                      <td class="c-tts">Now unlock and stretch chord C D wider. Notice how its distance from O shrinks as the chord grows. Closer chords are strictly longer, and the longest chord of all is the diameter.</td>
+                      <td class="c-risk"><span class="pill">diameter</span></td>
+                    </tr></tbody>
+                    </table>
+                  </div>
+                </article>
+                </div>
+            </section>
+            
+            <section class="station">
+              <h2>Station 2 · 圓心角・半圓・同弓 (Centre, Semicircle &amp; Same Segment)</h2>
+              <div class="grid">
+                <article class="track-card" data-track="tour_zh_01_s1">
+                  <div class="track-head">
+                    <div>
+                      <span class="role-tag tour_zh">廣東話女聲</span>
+                      <strong>第 2 站：圓心角・半圓・同弓</strong>
+                    </div>
+                    <span class="badge ok">-20.47 LUFS · Peak -3.06 dBFS · 59.81s · 48kHz/128k</span>
+                  </div>
+                  <div class="meta-line">Cantonese_ProfessionalHost（F) · speed 1.02 · audio/tour_zh/01-s1.mp3</div>
+                  <div class="player-row">
+                    <audio id="aud_tour_zh_01_s1" controls preload="metadata" src="./audio/tour_zh/01-s1.mp3"></audio>
+                    <label class="signoff"><input type="checkbox" class="approve-cb" data-id="tour_zh_01_s1" /> 人耳通過</label>
+                  </div>
+                  <div class="tbl-wrap">
+                    <table class="cue-tbl">
+                      <thead>
+                        <tr><th>節點 / 跳播</th><th>畫面字幕</th><th>TTS 實際送讀稿</th><th>重點檢查詞</th></tr>
+                      </thead>
+                      <tbody>
+                    <tr>
+                      <td class="c-time"><button type="button" class="cue-jump" data-audio="aud_tour_zh_01_s1" data-time="0.000">▶ 0:00.0–0:16.0</button><div class="c-lbl">c1-1 · 箭嘴與重疊 2:1</div></td>
+                      <td class="c-sub">嚟到第 2 站：<mark class="kw">圓心角與圓周角</mark>。望實底部同一條弧 AB，圓心角 <mark class="kw">110°</mark>、圓周角 <mark class="kw">55°</mark> 啱啱一半！無論 C 滑去箭嘴形定重疊形，<mark class="kw">2 倍關係</mark>永遠鎖死唔變。</td>
+                      <td class="c-tts">嚟到第二站，圓心角同圓周角。望實底部同一條弧 A B。圓心角係一百一十度。圓周角係五十五度，啱啱一半。無論頂點 C 滑去箭嘴形，定係重疊形。兩倍關係永遠鎖死唔變。</td>
+                      <td class="c-risk"><span class="pill">重疊形</span><span class="pill">箭嘴形</span><span class="pill">弧 A B</span></td>
+                    </tr>
+                    <tr>
+                      <td class="c-time"><button type="button" class="cue-jump" data-audio="aud_tour_zh_01_s1" data-time="16.028">▶ 0:16.0–0:30.9</button><div class="c-lbl">c1-2 · 劣弧反角伏位</div></td>
+                      <td class="c-sub">呢度有個頭號伏位！將 C 拉落下面條劣弧，圓周角變做 <mark class="kw">125°</mark>。千祈唔好對住入面隻 110°——要望外圍超過 180° 嘅<mark class="kw">反角 250°</mark>，先係真正兩倍！</td>
+                      <td class="c-tts">呢度有個頭號伏位。將頂點 C 拉落去下面條劣弧。圓周角變做一百二十五度。千祈唔好對住入面隻一百一十度呀。要望外圍超過一百八十度嘅反角。二百五十度，先係真正兩倍。</td>
+                      <td class="c-risk"><span class="pill">劣弧</span><span class="pill">反角</span><span class="pill">伏位</span></td>
+                    </tr>
+                    <tr>
+                      <td class="c-time"><button type="button" class="cue-jump" data-audio="aud_tour_zh_01_s1" data-time="30.950">▶ 0:30.9–0:44.6</button><div class="c-lbl">c1-3 · 半圓 90° 端點除外</div></td>
+                      <td class="c-sub">將條弦拉成<mark class="kw">直徑 AB</mark>，圓心角剛好係 <mark class="kw">180°</mark>，所以圓周角永遠鎖死 <mark class="kw">90°</mark>！記住：半圓直角要將<mark class="kw">端點 A、B 除外</mark>，先可以砌成三角形。</td>
+                      <td class="c-tts">將條弦拉到變做直徑 A B。圓心角剛好係一百八十度。咁圓周角就永遠鎖死九十度。記住呀，半圓值角，要將端點 A 同 B 除外。先可以砌成三角形。</td>
+                      <td class="c-risk"><span class="pill">直徑 A B</span><span class="pill">半圓值角</span><span class="pill">除外</span></td>
+                    </tr>
+                    <tr>
+                      <td class="c-time"><button type="button" class="cue-jump" data-audio="aud_tour_zh_01_s1" data-time="44.602">▶ 0:44.6–0:59.8</button><div class="c-lbl">c1-4 · 同弓形與跨弦</div></td>
+                      <td class="c-sub">再睇<mark class="kw">同弓形圓周角</mark>：只要 C、D 喺弦 AB 同一邊，兩隻角永遠係 <mark class="kw">52°</mark>。但一旦將 D 跨過條弦去到對面，就會變做<mark class="kw">對角互補 180°</mark>！</td>
+                      <td class="c-tts">再睇同弓形圓周角。只要點 C 同點 D，喺弦 A B 同一邊。兩隻角永遠都係五十二度。如果將點 D 跨過條弦，去咗對面呢。佢哋就會變做對角互補，加埋一百八十度。</td>
+                      <td class="c-risk"><span class="pill">同弓形圓周角</span><span class="pill">對角互補</span></td>
+                    </tr></tbody>
+                    </table>
+                  </div>
+                </article>
+                
+                <article class="track-card" data-track="tour_en_01_s1">
+                  <div class="track-head">
+                    <div>
+                      <span class="role-tag tour_en">English Male</span>
+                      <strong>Station 2: Centre, Semicircle &amp; Same Segment</strong>
+                    </div>
+                    <span class="badge ok">-20.52 LUFS · Peak -1.51 dBFS · 63.38s · 48kHz/128k</span>
+                  </div>
+                  <div class="meta-line">English_WiseScholar · speed 1.0 · audio/tour_en/01-s1.mp3</div>
+                  <div class="player-row">
+                    <audio id="aud_tour_en_01_s1" controls preload="metadata" src="./audio/tour_en/01-s1.mp3"></audio>
+                    <label class="signoff"><input type="checkbox" class="approve-cb" data-id="tour_en_01_s1" /> 人耳通過</label>
+                  </div>
+                  <div class="tbl-wrap">
+                    <table class="cue-tbl">
+                      <thead>
+                        <tr><th>節點 / 跳播</th><th>畫面字幕</th><th>TTS 實際送讀稿</th><th>重點檢查詞</th></tr>
+                      </thead>
+                      <tbody>
+                    <tr>
+                      <td class="c-time"><button type="button" class="cue-jump" data-audio="aud_tour_en_01_s1" data-time="0.000">▶ 0:00.0–0:18.2</button><div class="c-lbl">c1-1 · Arrow &amp; Overlap 2:1</div></td>
+                      <td class="c-sub">Station 2: <mark class="kw">Angle at Centre &amp; Circumference</mark>. On the same arc AB, the central angle is <mark class="kw">110°</mark> and inscribed angle is <mark class="kw">55°</mark> — exactly half across both arrow and overlap shapes!</td>
+                      <td class="c-tts">Welcome to Station 2, Angles at Centre and Circumference. Looking at the same bottom arc A B, the central angle is one hundred and ten degrees and the inscribed angle is fifty-five, exactly half. Whether C glides into an arrow or an overlap shape, the two-to-one ratio never breaks.</td>
+                      <td class="c-risk"><span class="pill">arc A B</span><span class="pill">overlap shape</span></td>
+                    </tr>
+                    <tr>
+                      <td class="c-time"><button type="button" class="cue-jump" data-audio="aud_tour_en_01_s1" data-time="18.165">▶ 0:18.2–0:34.5</button><div class="c-lbl">c1-2 · Reflex Angle Trap</div></td>
+                      <td class="c-sub">Top exam trap! Drag C onto the minor arc and ∠ACB becomes <mark class="kw">125°</mark>. Do NOT match the inner 110° — pair it with the outer <mark class="kw">reflex angle 250°</mark>!</td>
+                      <td class="c-tts">Here is a top exam trap. Drag C down onto the minor arc, and angle A C B becomes one hundred and twenty-five degrees. Do not pair it with the inner one hundred and ten degrees. Match it to the outer reflex angle of two hundred and fifty degrees.</td>
+                      <td class="c-risk"><span class="pill">minor arc</span><span class="pill">reflex angle</span></td>
+                    </tr>
+                    <tr>
+                      <td class="c-time"><button type="button" class="cue-jump" data-audio="aud_tour_en_01_s1" data-time="34.452">▶ 0:34.5–0:48.5</button><div class="c-lbl">c1-3 · Semicircle 90°</div></td>
+                      <td class="c-sub">Stretch the chord into <mark class="kw">diameter AB</mark>: the central angle is <mark class="kw">180°</mark>, locking ∠ACB at <mark class="kw">90°</mark>! Remember, <mark class="kw">endpoints A and B are excluded</mark> so a triangle can form.</td>
+                      <td class="c-tts">Stretch the chord into diameter A B. The central angle is one hundred and eighty degrees, locking the inscribed angle at exactly ninety degrees. Remember, endpoints A and B are excluded so a triangle can form.</td>
+                      <td class="c-risk"><span class="pill">diameter A B</span><span class="pill">excluded</span></td>
+                    </tr>
+                    <tr>
+                      <td class="c-time"><button type="button" class="cue-jump" data-audio="aud_tour_en_01_s1" data-time="48.451">▶ 0:48.5–1:03.4</button><div class="c-lbl">c1-4 · Same Segment vs Opp.</div></td>
+                      <td class="c-sub">Now <mark class="kw">angles in the same segment</mark>: on the same side of chord AB, both equal <mark class="kw">52°</mark>. Cross D to the opposite arc, and they become <mark class="kw">supplementary (180°)</mark>!</td>
+                      <td class="c-tts">Now watch angles in the same segment. While C and D stay on the same side of chord A B, both equal fifty-two degrees. Cross D to the opposite side, and they switch to supplementary opposite angles summing to one hundred and eighty degrees.</td>
+                      <td class="c-risk"><span class="pill">supplementary</span></td>
+                    </tr></tbody>
+                    </table>
+                  </div>
+                </article>
+                </div>
+            </section>
+            
+            <section class="station">
+              <h2>Station 3 · 內接四邊形・共圓 (Cyclic Quad &amp; Concyclic Lab)</h2>
+              <div class="grid">
+                <article class="track-card" data-track="tour_zh_02_s2">
+                  <div class="track-head">
+                    <div>
+                      <span class="role-tag tour_zh">廣東話女聲</span>
+                      <strong>第 3 站：內接四邊形・共圓</strong>
+                    </div>
+                    <span class="badge ok">-20.49 LUFS · Peak -1.9 dBFS · 61.92s · 48kHz/128k</span>
+                  </div>
+                  <div class="meta-line">Cantonese_ProfessionalHost（F) · speed 1.02 · audio/tour_zh/02-s2.mp3</div>
+                  <div class="player-row">
+                    <audio id="aud_tour_zh_02_s2" controls preload="metadata" src="./audio/tour_zh/02-s2.mp3"></audio>
+                    <label class="signoff"><input type="checkbox" class="approve-cb" data-id="tour_zh_02_s2" /> 人耳通過</label>
+                  </div>
+                  <div class="tbl-wrap">
+                    <table class="cue-tbl">
+                      <thead>
+                        <tr><th>節點 / 跳播</th><th>畫面字幕</th><th>TTS 實際送讀稿</th><th>重點檢查詞</th></tr>
+                      </thead>
+                      <tbody>
+                    <tr>
+                      <td class="c-time"><button type="button" class="cue-jump" data-audio="aud_tour_zh_02_s2" data-time="0.000">▶ 0:00.0–0:13.5</button><div class="c-lbl">c2-1 · 對角互補 180°</div></td>
+                      <td class="c-sub">第 3 站：<mark class="kw">圓內接四邊形</mark>。四個頂點全部踩正喺圓周上，睇住 D 沿圓周滑行——無論點郁，兩對對角加埋永遠鎖死 <mark class="kw">180°</mark>！</td>
+                      <td class="c-tts">第三站，圓內接四邊形。四隻角全部踩正喺圓周上面。你睇住點 D，喺個圓上面慢慢滑行。無論點郁，兩對對角加埋，永遠鎖死一百八十度。</td>
+                      <td class="c-risk"><span class="pill">圓內接四邊形</span><span class="pill">點 D</span></td>
+                    </tr>
+                    <tr>
+                      <td class="c-time"><button type="button" class="cue-jump" data-audio="aud_tour_zh_02_s2" data-time="13.508">▶ 0:13.5–0:30.1</button><div class="c-lbl">c2-2 · OABC 假圓內接拆伏</div></td>
+                      <td class="c-sub">全卷最多人中伏嘅大陷阱！睇下 <mark class="kw">OABC</mark>：圓心 O 根本唔喺圓周上，千祈唔好用對角 180°——呢度要用圓心角兩倍計出 <mark class="kw">∠AOC = 140°</mark>！</td>
+                      <td class="c-tts">全卷最多人眾服嘅大陷阱嚟喇。睇下 O A B C。好多人見四條邊，就隨手寫對角加埋一百八十度。大錯特錯呀。圓心 O 根本唔喺圓周上面。要用圓心角兩倍，計出角 A O C 等於一百四十度。</td>
+                      <td class="c-risk"><span class="pill">眾服</span><span class="pill">O A B C</span><span class="pill">角 A O C</span></td>
+                    </tr>
+                    <tr>
+                      <td class="c-time"><button type="button" class="cue-jump" data-audio="aud_tour_zh_02_s2" data-time="30.066">▶ 0:30.1–0:42.3</button><div class="c-lbl">c2-3 · 外角 = 內對角</div></td>
+                      <td class="c-sub">將邊 BC 向外延長去到 E：外面隻<mark class="kw">外角 ∠DCE</mark>永遠等於斜對面隻<mark class="kw">內對角 ∠BAD</mark>，因為兩隻角都同隔離隻鄰角互補 180°！</td>
+                      <td class="c-tts">再將條邊 B C，向外延長去到點 E。外面呢隻外角，永遠等於斜對面嗰隻內對角。點解呢。因為兩隻角，都同隔離隻鄰角，加埋一百八十度。</td>
+                      <td class="c-risk"><span class="pill">內對角</span><span class="pill">鄰角</span><span class="pill">點 E</span></td>
+                    </tr>
+                    <tr>
+                      <td class="c-time"><button type="button" class="cue-jump" data-audio="aud_tour_zh_02_s2" data-time="42.290">▶ 0:42.3–1:01.9</button><div class="c-lbl">c2-4 · 四點共圓判別</div></td>
+                      <td class="c-sub">反過嚟點證<mark class="kw">四點共圓</mark>？D 喺圓外時對角和得 <mark class="kw">163.9°</mark>；一將 D 吸返落圓周，對角即刻等於 <mark class="kw">180°</mark>，發光圓即時浮現！卷一證明題記得先證共圓再引性質。</td>
+                      <td class="c-tts">反過嚟，點樣證明四點共圓呢。點 D 喺圓外面，對角加埋得一百六十三點九度，唔夠一百八十。一將點 D 吸返落圓周。對角即刻等於一百八十度，發光圓即時浮現。卷一證明題，記住寫明四點共圓，先好引用性質。</td>
+                      <td class="c-risk"><span class="pill">四點共圓</span><span class="pill">發光圓</span><span class="pill">卷一</span></td>
+                    </tr></tbody>
+                    </table>
+                  </div>
+                </article>
+                
+                <article class="track-card" data-track="tour_en_02_s2">
+                  <div class="track-head">
+                    <div>
+                      <span class="role-tag tour_en">English Male</span>
+                      <strong>Station 3: Cyclic Quad &amp; Concyclic Lab</strong>
+                    </div>
+                    <span class="badge ok">-20.48 LUFS · Peak -2.46 dBFS · 64.73s · 48kHz/128k</span>
+                  </div>
+                  <div class="meta-line">English_WiseScholar · speed 1.0 · audio/tour_en/02-s2.mp3</div>
+                  <div class="player-row">
+                    <audio id="aud_tour_en_02_s2" controls preload="metadata" src="./audio/tour_en/02-s2.mp3"></audio>
+                    <label class="signoff"><input type="checkbox" class="approve-cb" data-id="tour_en_02_s2" /> 人耳通過</label>
+                  </div>
+                  <div class="tbl-wrap">
+                    <table class="cue-tbl">
+                      <thead>
+                        <tr><th>節點 / 跳播</th><th>畫面字幕</th><th>TTS 實際送讀稿</th><th>重點檢查詞</th></tr>
+                      </thead>
+                      <tbody>
+                    <tr>
+                      <td class="c-time"><button type="button" class="cue-jump" data-audio="aud_tour_en_02_s2" data-time="0.000">▶ 0:00.0–0:14.6</button><div class="c-lbl">c2-1 · Opposite Angles 180°</div></td>
+                      <td class="c-sub">Station 3: <mark class="kw">Cyclic Quadrilaterals</mark>. With all four vertices on the circle, glide D along the rim — both pairs of opposite angles always sum to <mark class="kw">180°</mark>!</td>
+                      <td class="c-tts">Station 3, Cyclic Quadrilaterals. With all four vertices sitting on the circle, glide D along the rim. Both pairs of opposite angles always lock to one hundred and eighty degrees.</td>
+                      <td class="c-risk"><span class="pill">Cyclic Quadrilaterals</span></td>
+                    </tr>
+                    <tr>
+                      <td class="c-time"><button type="button" class="cue-jump" data-audio="aud_tour_en_02_s2" data-time="14.625">▶ 0:14.6–0:32.3</button><div class="c-lbl">c2-2 · OABC Non-Cyclic Trap</div></td>
+                      <td class="c-sub">Number-one exam trap! Look at <mark class="kw">OABC</mark>: centre O is NOT on the circle! Never subtract from 180° — use angle at centre twice angle at circumference to get <mark class="kw">∠AOC = 140°</mark>!</td>
+                      <td class="c-tts">Here comes the number-one exam trap. Look at O A B C. Many students see four sides and write opposite angles sum to one hundred and eighty. Wrong. Centre O is not on the circle. Use angle at centre twice angle at circumference to get one hundred and forty degrees.</td>
+                      <td class="c-risk"><span class="pill">O A B C</span><span class="pill">circumference</span></td>
+                    </tr>
+                    <tr>
+                      <td class="c-time"><button type="button" class="cue-jump" data-audio="aud_tour_en_02_s2" data-time="32.339">▶ 0:32.3–0:43.6</button><div class="c-lbl">c2-3 · Exterior Angle</div></td>
+                      <td class="c-sub">Extend side BC straight out to E: the <mark class="kw">exterior angle</mark> always equals the <mark class="kw">interior opposite angle</mark>, because both supplement the same adjacent corner!</td>
+                      <td class="c-tts">Now extend side B C straight out to E. The exterior angle always equals the interior opposite angle, because both are supplementary to the same adjacent angle.</td>
+                      <td class="c-risk"><span class="pill">exterior angle</span><span class="pill">adjacent</span></td>
+                    </tr>
+                    <tr>
+                      <td class="c-time"><button type="button" class="cue-jump" data-audio="aud_tour_en_02_s2" data-time="43.621">▶ 0:43.6–1:04.7</button><div class="c-lbl">c2-4 · Concyclic Converse</div></td>
+                      <td class="c-sub">How do we prove four points are <mark class="kw">concyclic</mark>? Outside the circle, opposite angles sum to only <mark class="kw">163.9°</mark>. Snap D onto the rim: sum hits <mark class="kw">180°</mark> and the glowing circle lights up! Always prove concyclicity first.</td>
+                      <td class="c-tts">How do we prove four points are concyclic? Outside the circle, opposite angles add to only one hundred and sixty-three point nine degrees. Snap D onto the rim. The sum hits one hundred and eighty degrees and the glowing circle lights up. In Paper 1 proofs, always prove concyclicity before citing cyclic reasons.</td>
+                      <td class="c-risk"><span class="pill">concyclic</span><span class="pill">concyclicity</span></td>
+                    </tr></tbody>
+                    </table>
+                  </div>
+                </article>
+                </div>
+            </section>
+            
+            <section class="station">
+              <h2>Station 4 · 切線・交錯弓形 (Tangents &amp; Alternate Segment)</h2>
+              <div class="grid">
+                <article class="track-card" data-track="tour_zh_03_s3">
+                  <div class="track-head">
+                    <div>
+                      <span class="role-tag tour_zh">廣東話女聲</span>
+                      <strong>第 4 站：切線・交錯弓形</strong>
+                    </div>
+                    <span class="badge ok">-20.5 LUFS · Peak -2.54 dBFS · 66.36s · 48kHz/128k</span>
+                  </div>
+                  <div class="meta-line">Cantonese_ProfessionalHost（F) · speed 1.02 · audio/tour_zh/03-s3.mp3</div>
+                  <div class="player-row">
+                    <audio id="aud_tour_zh_03_s3" controls preload="metadata" src="./audio/tour_zh/03-s3.mp3"></audio>
+                    <label class="signoff"><input type="checkbox" class="approve-cb" data-id="tour_zh_03_s3" /> 人耳通過</label>
+                  </div>
+                  <div class="tbl-wrap">
+                    <table class="cue-tbl">
+                      <thead>
+                        <tr><th>節點 / 跳播</th><th>畫面字幕</th><th>TTS 實際送讀稿</th><th>重點檢查詞</th></tr>
+                      </thead>
+                      <tbody>
+                    <tr>
+                      <td class="c-time"><button type="button" class="cue-jump" data-audio="aud_tour_zh_03_s3" data-time="0.000">▶ 0:00.0–0:13.8</button><div class="c-lbl">c3-1 · 切線 ⊥ 半徑</div></td>
+                      <td class="c-sub">最後一站：<mark class="kw">切線與交錯弓形角</mark>。切線只喺唯一切點 P 輕輕掂住圓周；無論 P 點樣轉，過切點嘅半徑 OP 永遠同切線成 <mark class="kw">90° 直角</mark>！</td>
+                      <td class="c-tts">最後一站，設線同交錯弓形角。設線只會喺唯一設點 P，輕輕掂住圓周。無論設點 P 喺個圓上面點樣轉。過設點嘅半徑 O P，永遠同設線成九十度值角。</td>
+                      <td class="c-risk"><span class="pill">設線</span><span class="pill">設點 P</span><span class="pill">值角</span></td>
+                    </tr>
+                    <tr>
+                      <td class="c-time"><button type="button" class="cue-jump" data-audio="aud_tour_zh_03_s3" data-time="13.774">▶ 0:13.8–0:29.6</button><div class="c-lbl">c3-2 · 切線風箏 KA = KB</div></td>
+                      <td class="c-sub">由圓外點 K 畫兩條切線，即刻砌出對稱嘅<mark class="kw">切線風箏</mark>：<mark class="kw">KA = KB</mark>、上下兩角都係 <mark class="kw">90°</mark>，所以 <mark class="kw">∠AOB + ∠AKB = 180°</mark>！</td>
+                      <td class="c-tts">由圓外面一點 K，一次過畫兩條設線。即刻砌出對稱嘅設線風箏。兩條設線 K A 同 K B 一樣長。上下兩隻角都係九十度。所以圓心角加角 K，永遠互補一百八十度。</td>
+                      <td class="c-risk"><span class="pill">對稱</span><span class="pill">設線風箏</span><span class="pill">K A</span><span class="pill">K B</span></td>
+                    </tr>
+                    <tr>
+                      <td class="c-time"><button type="button" class="cue-jump" data-audio="aud_tour_zh_03_s3" data-time="29.556">▶ 0:29.6–0:48.1</button><div class="c-lbl">c3-3 · 割線→切線極限</div></td>
+                      <td class="c-sub">睇住 S 沿圓周滑向切點 P：圓內接外角一直等於內對角，滑到<mark class="kw">極限重合</mark>嗰刻，割線變切線，<mark class="kw">切弦角</mark>就剛好等於對面隻圓周角！</td>
+                      <td class="c-tts">好多同學死背交錯弓形角，成日睇錯邊。睇住點 S 喺個圓上面，慢慢滑向設點 P。圓內接外角，一直等於內對角。滑到極限重合嗰一刻，割線變做設線。設弦角就剛好等於對面隻圓周角。</td>
+                      <td class="c-risk"><span class="pill">交錯弓形角</span><span class="pill">重合</span><span class="pill">割線</span><span class="pill">設弦角</span></td>
+                    </tr>
+                    <tr>
+                      <td class="c-time"><button type="button" class="cue-jump" data-audio="aud_tour_zh_03_s3" data-time="48.142">▶ 0:48.1–1:06.4</button><div class="c-lbl">c3-4 · 飛過條弦口訣結尾</div></td>
+                      <td class="c-sub">記住口訣：<mark class="kw">飛過條弦搵對面弓形隻角</mark>，千祈唔好揀錯隔離隻角！導覽完結，你可以自由拖拉切點 P 試下玩，或者去 <mark class="kw">60 秒挑戰</mark> 同 <mark class="kw">9 定理總表</mark> 實戰！</td>
+                      <td class="c-tts">記住口訣呀。設線同弦夾住嗰隻角，一定要飛過條弦，搵對面弓形隻角。唔好揀錯隔離隻角呀。導覽完結喇。你可以自由拖拉設點 P 同各個頂點，自己試下玩。或者去六十秒挑戰同九大定理總表，實戰測試一下。</td>
+                      <td class="c-risk"><span class="pill">自己試下玩</span><span class="pill">設點 P</span><span class="pill">九大定理總表</span></td>
+                    </tr></tbody>
+                    </table>
+                  </div>
+                </article>
+                
+                <article class="track-card" data-track="tour_en_03_s3">
+                  <div class="track-head">
+                    <div>
+                      <span class="role-tag tour_en">English Male</span>
+                      <strong>Station 4: Tangents &amp; Alternate Segment</strong>
+                    </div>
+                    <span class="badge ok">-20.44 LUFS · Peak -2.89 dBFS · 64.03s · 48kHz/128k</span>
+                  </div>
+                  <div class="meta-line">English_WiseScholar · speed 1.0 · audio/tour_en/03-s3.mp3</div>
+                  <div class="player-row">
+                    <audio id="aud_tour_en_03_s3" controls preload="metadata" src="./audio/tour_en/03-s3.mp3"></audio>
+                    <label class="signoff"><input type="checkbox" class="approve-cb" data-id="tour_en_03_s3" /> 人耳通過</label>
+                  </div>
+                  <div class="tbl-wrap">
+                    <table class="cue-tbl">
+                      <thead>
+                        <tr><th>節點 / 跳播</th><th>畫面字幕</th><th>TTS 實際送讀稿</th><th>重點檢查詞</th></tr>
+                      </thead>
+                      <tbody>
+                    <tr>
+                      <td class="c-time"><button type="button" class="cue-jump" data-audio="aud_tour_en_03_s3" data-time="0.000">▶ 0:00.0–0:15.6</button><div class="c-lbl">c3-1 · Tangent ⊥ Radius</div></td>
+                      <td class="c-sub">Final station: <mark class="kw">Tangents &amp; Alternate Segment</mark>. A tangent touches the circle at one contact point P — radius OP stays strictly at <mark class="kw">90°</mark> to the tangent everywhere!</td>
+                      <td class="c-tts">Final station, Tangents and the Alternate Segment Theorem. A tangent touches the circle at one exact contact point P. Rotate P anywhere around the rim. Radius O P stays strictly at ninety degrees to the tangent.</td>
+                      <td class="c-risk"><span class="pill">Alternate Segment</span><span class="pill">Radius O P</span></td>
+                    </tr>
+                    <tr>
+                      <td class="c-time"><button type="button" class="cue-jump" data-audio="aud_tour_en_03_s3" data-time="15.621">▶ 0:15.6–0:32.6</button><div class="c-lbl">c3-2 · Tangent Kite</div></td>
+                      <td class="c-sub">Two tangents from external point K form a symmetric <mark class="kw">tangent kite</mark>: <mark class="kw">KA = KB</mark>, dual <mark class="kw">90°</mark> corners, and <mark class="kw">∠AOB + ∠AKB = 180°</mark>!</td>
+                      <td class="c-tts">Draw two tangents from external point K to form a symmetric tangent kite. K A equals K B, both contact corners are ninety degrees, and angle A O B plus angle A K B always sum to one hundred and eighty degrees.</td>
+                      <td class="c-risk"><span class="pill">tangent kite</span><span class="pill">K A</span><span class="pill">K B</span></td>
+                    </tr>
+                    <tr>
+                      <td class="c-time"><button type="button" class="cue-jump" data-audio="aud_tour_en_03_s3" data-time="32.559">▶ 0:32.6–0:47.4</button><div class="c-lbl">c3-3 · Secant Limit Proof</div></td>
+                      <td class="c-sub">Watch S slide into contact point P: the cyclic exterior angle stays equal to the opposite angle all the way to the <mark class="kw">limit</mark>, where secant becomes <mark class="kw">tangent</mark>!</td>
+                      <td class="c-tts">Many students memorize the alternate segment theorem blindly and pick the wrong angle. Watch S slide into contact point P. The cyclic exterior angle stays equal to the opposite angle all the way to the limit, where the secant becomes a tangent.</td>
+                      <td class="c-risk"><span class="pill">secant</span><span class="pill">tangent</span></td>
+                    </tr>
+                    <tr>
+                      <td class="c-time"><button type="button" class="cue-jump" data-audio="aud_tour_en_03_s3" data-time="47.378">▶ 0:47.4–1:04.0</button><div class="c-lbl">c3-4 · Jump Across Chord</div></td>
+                      <td class="c-sub">Remember the rule: <mark class="kw">jump across the chord</mark> to the opposite inscribed angle — never pick the adjacent corner! Drag P freely to explore, or try the <mark class="kw">60s Challenge</mark> and <mark class="kw">9 Theorems</mark>!</td>
+                      <td class="c-tts">Remember the rule. Jump across the chord from the tangent-chord angle to the opposite inscribed angle, and never pick the adjacent corner. Tour complete. Drag tangent point P freely to explore, or jump into the sixty-second challenge and nine-theorem cheat sheet.</td>
+                      <td class="c-risk"><span class="pill">tangent-chord</span><span class="pill">adjacent corner</span></td>
+                    </tr></tbody>
+                    </table>
+                  </div>
+                </article>
+                </div>
+            </section>
+            
+  <p class="foot">© 2026 Uni+ Education 薈進教育 · HKDSE 圓的基本性質互動實驗室</p>
+</div>
+<script>
+  const KEY = "uniplus_circle_v11_voice_review";
+  let state = {};
+  try { state = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch (_) { state = {}; }
+  const cbs = document.querySelectorAll(".approve-cb");
+  function syncCount() {
+    const done = [...cbs].filter(cb => cb.checked).length;
+    document.getElementById("progressCount").textContent = done + " / " + cbs.length + " 已通過";
+  }
+  cbs.forEach(cb => {
+    cb.checked = !!state[cb.dataset.id];
+    cb.addEventListener("change", () => {
+      state[cb.dataset.id] = cb.checked;
+      try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (_) {}
+      syncCount();
+    });
+  });
+  syncCount();
+  function setSpeed(rate) {
+    document.querySelectorAll("audio").forEach(a => { a.playbackRate = rate; });
+  }
+  document.querySelectorAll(".cue-jump").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const aud = document.getElementById(btn.dataset.audio);
+      if (!aud) return;
+      document.querySelectorAll("audio").forEach(other => { if (other !== aud) other.pause(); });
+      aud.currentTime = Math.max(0, Number(btn.dataset.time) || 0);
+      aud.play().catch(() => {});
+    });
+  });
+  function copyReport() {
+    const approved = [...cbs].filter(cb => cb.checked).map(cb => cb.dataset.id);
+    const pending = [...cbs].filter(cb => !cb.checked).map(cb => cb.dataset.id);
+    const txt = JSON.stringify({ approved, pending }, null, 2);
+    navigator.clipboard?.writeText(txt).then(() => {
+      const b = document.getElementById("copyBtn");
+      const old = b.textContent;
+      b.textContent = "已複製 ✓";
+      setTimeout(() => { b.textContent = old; }, 1200);
+    }).catch(() => {});
+  }
+</script>
+</body>
+</html>

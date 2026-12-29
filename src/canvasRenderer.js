@@ -741,8 +741,10 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
 
   const isNarrow = w < 760;
   const isShort = h < 260;
+  const reasonObs = domObstacles.find((o) => o.sel === '#reason-bar');
   const topPad = isShort ? (hasTopBanner ? 38 : 26) : (hasTopBanner ? (isNarrow ? 94 : 60) : (isNarrow ? 54 : 44));
-  const botPad = isShort ? 48 : (isNarrow ? 56 : 62);
+  const baseBotPad = isShort ? 48 : (isNarrow ? 56 : 62);
+  const botPad = reasonObs ? Math.max(baseBotPad, Math.round(h - reasonObs.top + 8)) : baseBotPad;
   const leftPad = hasMascot ? 78 : 18;
   const rightPad = hasFloatingTele ? 256 : 18;
   const availW = Math.max(150, w - leftPad - rightPad);
@@ -783,7 +785,6 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
   }
 
   const isCompact = R < 100 || isShort;
-  const reasonObs = domObstacles.find((o) => o.sel === '#reason-bar');
   const safeRect = {
     left: leftPad + 14,
     top: topPad + 10,

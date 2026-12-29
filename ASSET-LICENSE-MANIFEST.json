@@ -59,6 +59,69 @@
       "source": "Uni+ Education internal mascot set",
       "license": "Proprietary — Uni+ Education",
       "commercialSafe": true
+    },
+    {
+      "path": "audio/manifest.json",
+      "kind": "audio-manifest",
+      "source": "Generated locally by scripts/build_circle_voice.py for Uni+ Education",
+      "license": "Proprietary — Uni+ Education",
+      "commercialSafe": true
+    },
+    {
+      "path": "audio/tour_zh/00-s0.mp3",
+      "kind": "voiceover-mp3",
+      "source": "MiniMax speech-2.8-hd commercial API synthesis for Uni+ Education",
+      "license": "Commercial API output — Uni+ Education",
+      "commercialSafe": true
+    },
+    {
+      "path": "audio/tour_zh/01-s1.mp3",
+      "kind": "voiceover-mp3",
+      "source": "MiniMax speech-2.8-hd commercial API synthesis for Uni+ Education",
+      "license": "Commercial API output — Uni+ Education",
+      "commercialSafe": true
+    },
+    {
+      "path": "audio/tour_zh/02-s2.mp3",
+      "kind": "voiceover-mp3",
+      "source": "MiniMax speech-2.8-hd commercial API synthesis for Uni+ Education",
+      "license": "Commercial API output — Uni+ Education",
+      "commercialSafe": true
+    },
+    {
+      "path": "audio/tour_zh/03-s3.mp3",
+      "kind": "voiceover-mp3",
+      "source": "MiniMax speech-2.8-hd commercial API synthesis for Uni+ Education",
+      "license": "Commercial API output — Uni+ Education",
+      "commercialSafe": true
+    },
+    {
+      "path": "audio/tour_en/00-s0.mp3",
+      "kind": "voiceover-mp3",
+      "source": "MiniMax speech-2.8-hd commercial API synthesis for Uni+ Education",
+      "license": "Commercial API output — Uni+ Education",
+      "commercialSafe": true
+    },
+    {
+      "path": "audio/tour_en/01-s1.mp3",
+      "kind": "voiceover-mp3",
+      "source": "MiniMax speech-2.8-hd commercial API synthesis for Uni+ Education",
+      "license": "Commercial API output — Uni+ Education",
+      "commercialSafe": true
+    },
+    {
+      "path": "audio/tour_en/02-s2.mp3",
+      "kind": "voiceover-mp3",
+      "source": "MiniMax speech-2.8-hd commercial API synthesis for Uni+ Education",
+      "license": "Commercial API output — Uni+ Education",
+      "commercialSafe": true
+    },
+    {
+      "path": "audio/tour_en/03-s3.mp3",
+      "kind": "voiceover-mp3",
+      "source": "MiniMax speech-2.8-hd commercial API synthesis for Uni+ Education",
+      "license": "Commercial API output — Uni+ Education",
+      "commercialSafe": true
     }
   ]
 }
