@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Uni+ 圓形宇宙 V1.1 Cantonese & English Voice Production Pipeline.
+Uni+ 圓•宇宙 V1.1 Cantonese & English Voice Production Pipeline.
 
 Zero external pip dependencies — pure Python 3.12 stdlib + native OS shared
 libraries via ctypes:
@@ -1093,7 +1093,7 @@ def build_review_html(manifest: dict, dry_run_smoke: dict | None = None) -> Path
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>Uni+ 圓形宇宙 V1.1 — 雙語語音試聽審核頁（{total_tracks} 軌）</title>
+<title>Uni+ 圓•宇宙 V1.1 — 雙語語音試聽審核頁（{total_tracks} 軌）</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='11' fill='none' stroke='%23ffd58a' stroke-width='2.6'/%3E%3Ccircle cx='16' cy='16' r='2.8' fill='%238ce2b0'/%3E%3C/svg%3E">
 <style>
   :root {{ color-scheme: dark; }}
@@ -1152,9 +1152,9 @@ def build_review_html(manifest: dict, dry_run_smoke: dict | None = None) -> Path
       <img src="./assets/logo/Uniplus_Edu_Logo_transparent.png" alt="Uni+ Education">
       <span style="color:#b9a88c;font-size:12.5px;font-weight:700;">Stop Point 3b · 人耳試聽簽收台</span>
     </div>
-    <a class="back" href="./index.html">← 返回 Uni+ 圓形宇宙</a>
+    <a class="back" href="./index.html">← 返回 Uni+ 圓•宇宙</a>
   </div>
-  <h1>Uni+ 圓形宇宙 V1.1 — 雙語語音試聽審核頁（{total_tracks} 軌 · 16 節）</h1>
+  <h1>Uni+ 圓•宇宙 V1.1 — 雙語語音試聽審核頁（{total_tracks} 軌 · 16 節）</h1>
   <div class="sub">粵語女聲：<code>Cantonese_ProfessionalHost（F)</code> @ 1.02× · 英文男聲：<code>English_WiseScholar</code> @ 1.00× · 母帶標準：-20.5 LUFS（Peak ≤ -1.5 dBFS · 48 kHz / 128 kbps / Mono）</div>
   <div class="checklist">
     <strong>重點耳審詞清單：</strong>① <code>設線／設點／設弦角</code>（切線／切點／切弦角，確認讀 cit3）；② <code>誰線／誰值</code>（垂線／垂直，確認讀 seoi4 zik6）；③ <code>值角</code>（直角，確認讀 zik6 gok3）；④ <code>重疊形</code>（確認讀 cung4 dip6）；⑤ <code>對稱</code>（確認讀 deoi3 cing3）；⑥ <code>眾服</code>（中伏，確認讀 zung3 fuk6）；⑦ <code>四點共圓</code> 及各單字母頂點（O / A / B / C / D / E / F / K / P / S）。
@@ -1234,7 +1234,7 @@ def select_tracks(manifest: dict, args: argparse.Namespace) -> list[dict]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Build & master Uni+ 圓形宇宙 V1.1 voice MP3 tracks.")
+    parser = argparse.ArgumentParser(description="Build & master Uni+ 圓•宇宙 V1.1 voice MP3 tracks.")
     parser.add_argument("--dry-run", action="store_true", help="Audit 8-track manifest and run native DSP/MP3 self-test (no API calls)")
     parser.add_argument("--test-voices", action="store_true", help="Synthesize only Station S0 across tour_zh & tour_en")
     parser.add_argument("--all", action="store_true", help="Synthesize all 8 tracks across S0-S3")

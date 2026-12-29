@@ -5,7 +5,7 @@
 
 export const UI_TEXT = {
   'zh-HK': {
-    appTitle: 'Uni+ 圓形宇宙',
+    appTitle: 'Uni+ 圓•宇宙',
     appSubtitle: 'HKDSE 圓的基本性質互動實驗室',
     btnCheatSheet: '9 定理總表',
     btnQuiz: '60s 挑戰',

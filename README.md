@@ -1,4 +1,4 @@
-# Uni+ 圓形宇宙｜HKDSE 圓的基本性質互動實驗室
+# Uni+ 圓•宇宙｜HKDSE 圓的基本性質互動實驗室
 
 **Uni+ Circle Universe** — 零建置、100% 離線自託管、嚴格等比例（`sx === sy`）嘅 HKDSE 數學《圓的基本性質》（Basic Properties of Circles）互動教學 Web App。
 

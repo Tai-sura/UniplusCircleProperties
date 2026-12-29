@@ -197,7 +197,7 @@ export const TOUR_BEATS = Object.freeze([
     ],
     clauses: {
       zh: [
-        { u: 0.00, text: '歡迎嚟到 Uni+ 圓形宇宙！先睇第 1 站：[[弦與圓心]]。' },
+        { u: 0.00, text: '歡迎嚟到 Uni+ 圓•宇宙！先睇第 1 站：[[弦與圓心]]。' },
         { u: 0.28, text: '半徑 [[R = 5]]，由圓心 O 向長 [[8]] 嘅弦 AB 畫垂線，' },
         { u: 0.52, text: '即刻平分成兩段 [[4]]，' },
         { u: 0.64, text: '仲順便砌出經典 [[3-4-5 直角三角形]]！' },
@@ -210,7 +210,7 @@ export const TOUR_BEATS = Object.freeze([
       ],
     },
     subText: {
-      zh: '歡迎嚟到 Uni+ 圓形宇宙！先睇第 1 站：[[弦與圓心]]。半徑 [[R = 5]]，由圓心 O 向長 [[8]] 嘅弦 AB 畫垂線，即刻平分成兩段 [[4]]，仲順便砌出經典 [[3-4-5 直角三角形]]！',
+      zh: '歡迎嚟到 Uni+ 圓•宇宙！先睇第 1 站：[[弦與圓心]]。半徑 [[R = 5]]，由圓心 O 向長 [[8]] 嘅弦 AB 畫垂線，即刻平分成兩段 [[4]]，仲順便砌出經典 [[3-4-5 直角三角形]]！',
       en: 'Welcome to Uni+ Circle Universe! Station 1: [[Chords & Centre]]. With [[R = 5]], dropping a perpendicular from O to chord AB of length [[8]] splits it into [[4]] and [[4]], forming a classic [[3-4-5 right triangle]]!',
     },
   },
