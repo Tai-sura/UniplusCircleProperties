@@ -1025,8 +1025,27 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
         if tpage.evaluate("() => document.getElementById('tour-complete-bar')?.hidden"):
             errors.append(f"{browser_name}/tour: seeking to end did not re-show completion bar")
 
+        # Load exact zh station & cue windows from audio/manifest.json so voice edits never desync E2E seeks
+        am = json.loads((REPO_ROOT / "audio" / "manifest.json").read_text(encoding="utf-8"))
+        zh_tracks = sorted([t for t in am["tracks"] if t.get("track") == "tour_zh"], key=lambda x: x["sceneIdx"])
+        st_start_ms: list[int] = []
+        cue_win_ms: dict[str, tuple[int, int]] = {}
+        cur_s = 0.0
+        for tr in zh_tracks:
+            st_start_ms.append(int(round(cur_s * 1000)))
+            for cm in tr.get("cuesTiming", []):
+                cue_win_ms[cm["cueCode"]] = (
+                    int(round((cur_s + float(cm["tStart"])) * 1000)),
+                    int(round((cur_s + float(cm["tEnd"])) * 1000)),
+                )
+            cur_s += float(tr["durationSec"])
+
+        def cue_ms(code: str, frac: float = 0.5) -> int:
+            t0, t1 = cue_win_ms[code]
+            return int(round(t0 + (t1 - t0) * frac))
+
         # Tour active director state, KPI pulse, clause swap, bridge pills & morphs
-        tpage.evaluate("() => { window.__sim.setTheme('dark'); window.__sim.seekTourMs(500, false); }")
+        tpage.evaluate(f"() => {{ window.__sim.setTheme('dark'); window.__sim.seekTourMs({st_start_ms[0] + 500}, false); }}")
         tpage.wait_for_timeout(80)
         ch0 = tpage.evaluate("""() => ({
             dir: window.__sim.getTourDirectorState(),
@@ -1036,7 +1055,8 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
         if not ch0["dir"] or not ch0["dir"]["chapterVisible"] or ch0["hidden"] or "1" not in ch0["txt"]:
             errors.append(f"{browser_name}/tour: chapter banner did not show at station start: {ch0}")
 
-        for st_idx, st_ms in [(1, 60250), (2, 120058), (3, 181978)]:
+        for st_idx in (1, 2, 3):
+            st_ms = st_start_ms[st_idx] + 250
             tpage.evaluate(f"() => window.__sim.seekTourMs({st_ms}, false)")
             tpage.wait_for_timeout(60)
             br = tpage.evaluate("""() => ({
@@ -1050,14 +1070,15 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
                 tpage.screenshot(path=str(shots_dir / "desktop_s2_bridge_morph.png"))
 
         # Verify r=5.00 pill present in c0-1 and capture 3-4-5 flash shots (dark + light)
-        tpage.evaluate("() => { window.__sim.setTheme('dark'); window.__sim.seekTourMs(14370, false); }")
+        c01_r_ms = cue_ms("c0-1", 0.78)
+        tpage.evaluate(f"() => {{ window.__sim.setTheme('dark'); window.__sim.seekTourMs({c01_r_ms}, false); }}")
         tpage.wait_for_timeout(80)
         r_lbls_dark = tpage.evaluate("() => (window.__canvasLabels || []).map(l => l.text)")
         if not any("r=5.00" in tx for tx in r_lbls_dark):
             errors.append(f"{browser_name}/tour-perp-r: missing r=5.00 pill in c0-1 labels={r_lbls_dark}")
         if shots_dir and browser_name == "chromium":
             tpage.screenshot(path=str(shots_dir / "desktop_c0_1_345_dark.png"))
-        tpage.evaluate("() => { window.__sim.setTheme('light'); window.__sim.seekTourMs(14370, false); }")
+        tpage.evaluate(f"() => {{ window.__sim.setTheme('light'); window.__sim.seekTourMs({c01_r_ms}, false); }}")
         tpage.wait_for_timeout(80)
         if shots_dir and browser_name == "chromium":
             tpage.screenshot(path=str(shots_dir / "desktop_c0_1_345_light.png"))
@@ -1065,26 +1086,26 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
 
         if shots_dir and browser_name == "chromium":
             for ms, fname in [
-                (42890, "desktop_c0_3_congruent_tri.png"),
-                (97090, "desktop_c1_3_semi_flash.png"),
-                (159410, "desktop_c2_3_ext_bridge.png"),
-                (201815, "desktop_c3_2_kite_tri.png"),
+                (cue_ms("c0-3", 0.70), "desktop_c0_3_congruent_tri.png"),
+                (cue_ms("c1-3", 0.44), "desktop_c1_3_semi_flash.png"),
+                (cue_ms("c2-3", 0.76), "desktop_c2_3_ext_bridge.png"),
+                (cue_ms("c3-2", 0.38), "desktop_c3_2_kite_tri.png"),
             ]:
                 tpage.evaluate(f"() => window.__sim.seekTourMs({ms}, false)")
                 tpage.wait_for_timeout(70)
                 tpage.screenshot(path=str(shots_dir / fname))
 
-        tpage.evaluate("() => window.__sim.seekTourMs(5000, false)")
+        tpage.evaluate(f"() => window.__sim.seekTourMs({st_start_ms[0] + 5000}, false)")
         tpage.wait_for_timeout(60)
         ch1 = tpage.evaluate("() => ({ dir: window.__sim.getTourDirectorState(), hidden: document.getElementById('tour-chapter-pill')?.hidden })")
         if ch1["dir"]["chapterVisible"] or not ch1["hidden"]:
             errors.append(f"{browser_name}/tour: chapter banner did not hide after intro: {ch1}")
 
-        # Clause transition check within c1-2 (76.03s .. 90.95s)
-        tpage.evaluate("() => window.__sim.seekTourMs(77500, false)")
+        # Clause transition check within c1-2
+        tpage.evaluate(f"() => window.__sim.seekTourMs({cue_ms('c1-2', 0.10)}, false)")
         tpage.wait_for_timeout(50)
         c12_a = tpage.evaluate("() => ({ cap: document.getElementById('ui-tour-caption')?.textContent || '', dir: window.__sim.getTourDirectorState(), pulseN: document.querySelectorAll('#metric-grid .metric-box.tour-pulse').length })")
-        tpage.evaluate("() => window.__sim.seekTourMs(88500, false)")
+        tpage.evaluate(f"() => window.__sim.seekTourMs({cue_ms('c1-2', 0.84)}, false)")
         tpage.wait_for_timeout(50)
         c12_b = tpage.evaluate("() => ({ cap: document.getElementById('ui-tour-caption')?.textContent || '', dir: window.__sim.getTourDirectorState(), pulseN: document.querySelectorAll('#metric-grid .metric-box.tour-pulse').length })")
         if c12_a["cap"] == c12_b["cap"] or c12_a["dir"]["clauseIndex"] == c12_b["dir"]["clauseIndex"]:
@@ -1100,7 +1121,9 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
         rm_page.goto(f"{base_url}/", wait_until="domcontentloaded")
         rm_page.wait_for_function("() => window.__ready === true", timeout=15000)
         rm_page.wait_for_function("() => window.__sim.getAudioState().manifestLoaded === true", timeout=10000)
-        rm_page.evaluate("() => { window.__sim.seekTourMs(174860, false); window.__sim.seekTourMs(238070, false); }")
+        rm_page.evaluate(f"() => {{ window.__sim.seekTourMs({cue_ms('c2-4', 0.64)}, false); window.__sim.stepTutorMotion(0.7); }}")
+        rm_page.wait_for_timeout(40)
+        rm_page.evaluate(f"() => window.__sim.seekTourMs({cue_ms('c3-4', 0.45)}, false)")
         rm_page.wait_for_timeout(80)
         if rm_errs or not rm_page.evaluate("() => window.__sim.getTourDirectorState()?.activeEffects?.length > 0"):
             errors.append(f"{browser_name}/tour: reduced-motion failed errs={rm_errs}")
@@ -1115,14 +1138,14 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
 
         # Tour active zero-overlap check across 8 dynamic keyframes on Desktop, Mobile & Landscape
         tour_sample_ms = [
-            ("c0-1", 14740),
-            ("c0-2", 26730),
-            ("c1-2", 84230),
-            ("c1-4", 113730),
-            ("c2-2", 141600),
-            ("c2-4", 174860),
-            ("c3-3", 220580),
-            ("c3-4", 238070),
+            ("c0-1", cue_ms("c0-1", 0.80)),
+            ("c0-2", cue_ms("c0-2", 0.55)),
+            ("c1-2", cue_ms("c1-2", 0.55)),
+            ("c1-4", cue_ms("c1-4", 0.60)),
+            ("c2-2", cue_ms("c2-2", 0.50)),
+            ("c2-4", cue_ms("c2-4", 0.64)),
+            ("c3-3", cue_ms("c3-3", 0.55)),
+            ("c3-4", cue_ms("c3-4", 0.45)),
         ]
         tour_shot_map = {
             ("desktop", "c0-1"): "desktop_tour_c0_1_build.png",
@@ -1360,14 +1383,14 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
         if not bt_drag["st"]["tourActive"] or bt_drag["st"]["tourPaused"] or bt_drag["ts"]["mode"] != "pinned":
             errors.append(f"{browser_name}/tutor-tour-drag: dragging bird paused tour or failed pin {bt_drag}")
 
-        bpage.evaluate("() => { window.__sim.seekTourMs(141600, false); window.__sim.stepTutorMotion(0.7); }")
+        bpage.evaluate(f"() => {{ window.__sim.seekTourMs({cue_ms('c2-2', 0.50)}, false); window.__sim.stepTutorMotion(0.7); }}")
         bt_22 = bpage.evaluate("() => ({ ts: window.__sim.getTutorState(), occ: window.__sim.getTutorOcclusion() })")
         if bt_22["ts"]["mode"] != "auto" or bt_22["ts"]["mascot"] != "darwin_warn" or not bt_22["ts"]["trap"] or bt_22["occ"]["totalArea"] > 0:
             errors.append(f"{browser_name}/tutor-tour-c2-2: invalid state/occlusion {bt_22}")
         if shots_dir and browser_name == "chromium":
             bpage.screenshot(path=str(shots_dir / "desktop_tour_bird_c2_2.png"))
 
-        bpage.evaluate("() => { window.__sim.seekTourMs(174860, false); window.__sim.stepTutorMotion(0.7); }")
+        bpage.evaluate(f"() => {{ window.__sim.seekTourMs({cue_ms('c2-4', 0.64)}, false); window.__sim.stepTutorMotion(0.7); }}")
         bt_24 = bpage.evaluate("() => window.__sim.getTutorState()")
         if bt_24["mascot"] != "darwin_victory":
             errors.append(f"{browser_name}/tutor-tour-c2-4: expected darwin_victory, got {bt_24}")
@@ -1405,14 +1428,14 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
         if shots_dir and browser_name == "chromium":
             mpage.screenshot(path=str(shots_dir / "mobile_tutor_lab.png"))
 
-        mpage.evaluate("() => { window.__sim.seekTourMs(238070, false); window.__sim.stepTutorMotion(0.7); }")
+        mpage.evaluate(f"() => {{ window.__sim.seekTourMs({cue_ms('c3-4', 0.45)}, false); window.__sim.stepTutorMotion(0.7); }}")
         mtour = mpage.evaluate("() => ({ ts: window.__sim.getTutorState(), occ: window.__sim.getTutorOcclusion(), cv: document.getElementById('main-canvas').getBoundingClientRect().toJSON() })")
         if mtour["occ"]["labelArea"] > 0 or (mtour["ts"]["x"] > mtour["cv"]["width"] - 82 and mtour["ts"]["y"] > mtour["cv"]["height"] - 86):
             errors.append(f"{browser_name}/tutor-mobile-tour: occlusion or WA zone violation {mtour}")
         if shots_dir and browser_name == "chromium":
             mpage.screenshot(path=str(shots_dir / "mobile_tour_bird_c3_4.png"))
 
-        mpage.evaluate("() => { window.__sim.setTheme('light'); window.__sim.seekTourMs(14370, false); window.__sim.stepTutorMotion(0.7); }")
+        mpage.evaluate(f"() => {{ window.__sim.setTheme('light'); window.__sim.seekTourMs({cue_ms('c0-1', 0.78)}, false); window.__sim.stepTutorMotion(0.7); }}")
         mpage.wait_for_timeout(80)
         m345 = mpage.evaluate("() => (window.__canvasLabels || []).map(l => l.text)")
         if not any("r=5.00" in tx for tx in m345):
