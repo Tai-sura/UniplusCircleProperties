@@ -141,7 +141,8 @@ export class TourAudioEngine {
       }
     };
     this._boundError = () => {
-      this.lastError = 'media-error';
+      if (el.error && el.error.code === 1) return; // Ignore benign MEDIA_ERR_ABORTED on rapid pause/seek
+      this.lastError = el.error ? `media-error-${el.error.code}` : 'media-error';
       this._setState(AUDIO_STATES.ERROR);
     };
     el.addEventListener('ended', this._boundEnded);
@@ -195,9 +196,10 @@ export class TourAudioEngine {
       // Ignore
     }
     this.tourAudioMeta = { stationIdx, lang, src };
-    el.src = blobUrl;
+    if (el.src !== blobUrl || el.error) {
+      el.src = blobUrl;
+    }
     el.playbackRate = this.playbackRate;
-    el.load();
 
     return this._seekAndMaybePlay(startSec, autoPlay, myNonce);
   }
