@@ -513,7 +513,24 @@ function renderChromeText() {
   document.body.dataset.tour = state.tourActive ? '1' : '0';
   document.body.dataset.consoleMode = state.consoleMode;
 
-  document.getElementById('ui-app-title').textContent = tUi(L, 'appTitle');
+  const titleEl = document.getElementById('ui-app-title');
+  const titleText = tUi(L, 'appTitle');
+  if (titleText.includes('•')) {
+    const parts = titleText.split('•');
+    const frag = document.createDocumentFragment();
+    parts.forEach((part, idx) => {
+      if (idx > 0) {
+        const dot = document.createElement('span');
+        dot.className = 'title-dot';
+        dot.textContent = '•';
+        frag.appendChild(dot);
+      }
+      if (part) frag.appendChild(document.createTextNode(part));
+    });
+    titleEl.replaceChildren(frag);
+  } else {
+    titleEl.textContent = titleText;
+  }
   document.getElementById('ui-app-sub').textContent = tUi(L, 'appSubtitle');
 
   const btnCs = document.getElementById('btn-cheatsheet');

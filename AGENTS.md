@@ -1,4 +1,4 @@
-# Uni+ 圓形宇宙 (`UniplusCircleProperties`) — Workspace Rules
+# Uni+ 圓•宇宙 (`UniplusCircleProperties`) — Workspace Rules
 
 Inherits Uni+ Interactive STEM Learning Engine V2.1 guardrails:
 
