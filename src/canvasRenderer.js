@@ -382,6 +382,325 @@ function hexAlpha(hex, aHex) {
   return hex;
 }
 
+function normVec(x, y, fx = 0, fy = -1) {
+  const L = Math.hypot(x, y);
+  if (L < 1e-6) return { x: fx, y: fy };
+  return { x: x / L, y: y / L };
+}
+
+function clipRayToRect(origin, target, rect, minLen = 28) {
+  const dx = target.x - origin.x;
+  const dy = target.y - origin.y;
+  const len = Math.hypot(dx, dy);
+  if (len < 1e-3) return { x: target.x, y: target.y };
+  let tMax = 1;
+  if (dx > 1e-6) tMax = Math.min(tMax, (rect.right - origin.x) / dx);
+  else if (dx < -1e-6) tMax = Math.min(tMax, (rect.left - origin.x) / dx);
+  if (dy > 1e-6) tMax = Math.min(tMax, (rect.bottom - origin.y) / dy);
+  else if (dy < -1e-6) tMax = Math.min(tMax, (rect.top - origin.y) / dy);
+  const tMin = Math.min(1, minLen / len);
+  const t = clamp(tMax, tMin, 1);
+  return { x: origin.x + dx * t, y: origin.y + dy * t };
+}
+
+function measurePillSize(ctx, text, fs, padX = 7, padY = 3.5) {
+  ctx.save();
+  ctx.font = `800 ${fs}px "PingFang HK", "Noto Sans HK", ui-monospace, Menlo, monospace`;
+  const w = ctx.measureText(String(text)).width + padX * 2;
+  ctx.restore();
+  return { w, h: fs + padY * 2 };
+}
+
+function measureLabelSize(ctx, text, fs = 14) {
+  ctx.save();
+  ctx.font = `900 ${fs}px "PingFang HK", "Noto Sans HK", system-ui, sans-serif`;
+  const w = ctx.measureText(String(text)).width + 4;
+  ctx.restore();
+  return { w, h: fs + 4 };
+}
+
+function computeTopBannerLayout(ctx, topBanner, w, cx, isNarrow, isShort, domObstacles = []) {
+  if (!topBanner) return null;
+  let fs = isNarrow ? Math.min(10.5, topBanner.font || 11.4) : (isShort ? Math.min(10.5, topBanner.font || 11.4) : (topBanner.font || 11.5));
+  let padX = isNarrow ? 6 : 7;
+  let padY = isNarrow ? 3 : 3.5;
+  const maxW = Math.max(160, w - 16);
+  let sz = measurePillSize(ctx, topBanner.text, fs, padX, padY);
+  if (sz.w > maxW) {
+    const scale = maxW / sz.w;
+    fs = Math.max(8.6, Math.floor(fs * scale * 10) / 10);
+    padX = 4.5;
+    sz = measurePillSize(ctx, topBanner.text, fs, padX, padY);
+  }
+  const bx = isNarrow ? w * 0.5 : clamp(cx, 8 + sz.w / 2, w - 8 - sz.w / 2);
+  let by = isShort ? 22 : 26;
+  if (isNarrow) {
+    by = 68;
+    const zoomObs = domObstacles.find((o) => o.sel === '#stage-zoom');
+    if (zoomObs && zoomObs.bottom + 5 + sz.h / 2 > by) {
+      by = Math.min(92, zoomObs.bottom + 5 + sz.h / 2);
+    }
+  }
+  const rect = {
+    sel: '__topBanner',
+    left: bx - sz.w / 2,
+    top: by - sz.h / 2,
+    right: bx + sz.w / 2,
+    bottom: by + sz.h / 2,
+  };
+  return { ...topBanner, x: bx, y: by, fs, padX, padY, rect };
+}
+
+function rectFromCenter(x, y, w, h) {
+  return { left: x - w / 2, top: y - h / 2, right: x + w / 2, bottom: y + h / 2 };
+}
+
+function overlapArea(a, b, pad = 0) {
+  const ox = Math.min(a.right, b.right) - Math.max(a.left, b.left) + pad;
+  const oy = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) + pad;
+  if (ox <= 0 || oy <= 0) return 0;
+  return ox * oy;
+}
+
+class AnnotationManager {
+  constructor(ctx, canvasW, canvasH, domObstacles = []) {
+    this.ctx = ctx;
+    this.w = canvasW;
+    this.h = canvasH;
+    this.domObstacles = domObstacles.slice();
+    this.pointObstacles = [];
+    this.items = [];
+    this.seq = 0;
+  }
+
+  addObstacleRect(rect) {
+    if (rect) this.domObstacles.push(rect);
+  }
+
+  addPointObstacle(x, y, r = 8, id = null, isHandle = false) {
+    this.pointObstacles.push({ x, y, r, id, isHandle });
+  }
+
+  radialLabelPos(anchorPt, dirPtOrCx, cyOrDir, text, fs = 14, gap = 12, isDir = false) {
+    const { w, h } = measureLabelSize(this.ctx, text, fs);
+    const hw = w / 2;
+    const hh = h / 2;
+    const u = isDir
+      ? normVec(dirPtOrCx.x, dirPtOrCx.y, 0, -1)
+      : normVec(anchorPt.x - dirPtOrCx, anchorPt.y - cyOrDir, 0, -1);
+    const off = gap + Math.abs(u.x) * hw + Math.abs(u.y) * hh;
+    return { x: anchorPt.x + u.x * off, y: anchorPt.y + u.y * off, u, hw, hh, off };
+  }
+
+  addVertexLabel(cfg) {
+    const fs = cfg.fs ?? 14;
+    const sz = measureLabelSize(this.ctx, cfg.text, fs);
+    this.items.push({
+      kind: 'label',
+      order: this.seq++,
+      priority: cfg.priority ?? 1,
+      id: cfg.id || cfg.text,
+      x: cfg.x,
+      y: cfg.y,
+      text: cfg.text,
+      col: cfg.col,
+      pal: cfg.pal,
+      fs,
+      w: sz.w,
+      h: sz.h,
+      ownHandle: cfg.ownHandle || null,
+      anchorPt: cfg.anchorPt || null,
+      leaderCol: cfg.leaderCol || null,
+      leaderThreshold: cfg.leaderThreshold ?? 999,
+      forceLeader: Boolean(cfg.forceLeader),
+      candidates: cfg.candidates || [],
+    });
+  }
+
+  addPill(cfg) {
+    const fs = cfg.fs ?? 12.5;
+    const padX = cfg.padX ?? 7;
+    const padY = cfg.padY ?? 3.5;
+    const sz = measurePillSize(this.ctx, cfg.text, fs, padX, padY);
+    this.items.push({
+      kind: 'pill',
+      order: this.seq++,
+      priority: cfg.priority ?? 2,
+      id: cfg.id || cfg.text,
+      x: cfg.x,
+      y: cfg.y,
+      text: cfg.text,
+      fg: cfg.fg,
+      bg: cfg.bg,
+      bd: cfg.bd,
+      fs,
+      padX,
+      padY,
+      w: sz.w,
+      h: sz.h,
+      ownHandle: null,
+      anchorPt: cfg.anchorPt || null,
+      leaderCol: cfg.leaderCol || null,
+      leaderThreshold: cfg.leaderThreshold ?? 18,
+      forceLeader: Boolean(cfg.forceLeader),
+      candidates: cfg.candidates || [],
+    });
+  }
+
+  clampPos(x, y, item) {
+    const hw = item.w / 2;
+    const hh = item.h / 2;
+    return {
+      x: clamp(x, 4 + hw, Math.max(4 + hw, this.w - 4 - hw)),
+      y: clamp(y, 4 + hh, Math.max(4 + hh, this.h - 4 - hh)),
+    };
+  }
+
+  scorePos(x, y, item, placed, candIdx) {
+    const box = rectFromCenter(x, y, item.w, item.h);
+    let cost = 0;
+    for (const p of placed) {
+      cost += overlapArea(box, p.box, 4) * 120;
+    }
+    for (const d of this.domObstacles) {
+      cost += overlapArea(box, d, 3) * 100;
+    }
+    for (const pt of this.pointObstacles) {
+      const r = pt.isHandle ? (item.ownHandle && pt.id === item.ownHandle ? 11.5 : 13.5) : pt.r;
+      const pBox = { left: pt.x - r, top: pt.y - r, right: pt.x + r, bottom: pt.y + r };
+      cost += overlapArea(box, pBox, 1.5) * (pt.isHandle ? 85 : 30);
+    }
+    const dist = Math.hypot(x - item.x, y - item.y);
+    cost += dist * 0.04 + candIdx * 0.5;
+    return cost;
+  }
+
+  scoreWithoutSelf(item, allPlaced, selfIdx) {
+    const box = rectFromCenter(item.fx, item.fy, item.w, item.h);
+    let cost = 0;
+    for (let i = 0; i < allPlaced.length; i++) {
+      if (i === selfIdx) continue;
+      cost += overlapArea(box, allPlaced[i].box, 4) * 120;
+    }
+    for (const d of this.domObstacles) {
+      cost += overlapArea(box, d, 3) * 100;
+    }
+    for (const pt of this.pointObstacles) {
+      const r = pt.isHandle ? (item.ownHandle && pt.id === item.ownHandle ? 11.5 : 13.5) : pt.r;
+      const pBox = { left: pt.x - r, top: pt.y - r, right: pt.x + r, bottom: pt.y + r };
+      cost += overlapArea(box, pBox, 1.5) * (pt.isHandle ? 85 : 30);
+    }
+    return cost;
+  }
+
+  resolveAndDraw() {
+    const sorted = this.items.slice().sort((a, b) => a.priority - b.priority || a.order - b.order);
+    const placed = [];
+
+    for (const item of sorted) {
+      const rawCands = [{ x: item.x, y: item.y }, ...item.candidates];
+      let best = null;
+      for (let i = 0; i < rawCands.length; i++) {
+        const p = this.clampPos(rawCands[i].x, rawCands[i].y, item);
+        const s = this.scorePos(p.x, p.y, item, placed, i);
+        if (!best || s < best.s) best = { x: p.x, y: p.y, s };
+      }
+
+      // Deterministic 2+ ring fallback search if semantic candidates still overlap
+      if (best.s > 25) {
+        const radii = [22, 38, 56, 74];
+        const baseStep = Math.PI / 6;
+        for (let ri = 0; ri < radii.length; ri++) {
+          const rad = radii[ri];
+          for (let ai = 0; ai < 12; ai++) {
+            const ang = ai * baseStep;
+            const p = this.clampPos(item.x + Math.cos(ang) * rad, item.y + Math.sin(ang) * rad, item);
+            const s = this.scorePos(p.x, p.y, item, placed, rawCands.length + ri * 12 + ai);
+            if (s < best.s) best = { x: p.x, y: p.y, s };
+          }
+          if (best.s < 8) break;
+        }
+      }
+
+      const entry = {
+        ...item,
+        fx: best.x,
+        fy: best.y,
+        box: rectFromCenter(best.x, best.y, item.w, item.h),
+      };
+      placed.push(entry);
+    }
+
+    // Gentle 6-pass pairwise AABB separation (higher priority number yields first)
+    const gap = 4.5;
+    for (let pass = 0; pass < 6; pass++) {
+      let moved = false;
+      for (let i = 0; i < placed.length; i++) {
+        for (let j = i + 1; j < placed.length; j++) {
+          const a = placed[i];
+          const b = placed[j];
+          const ox = Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left) + gap;
+          const oy = Math.min(a.box.bottom, b.box.bottom) - Math.max(a.box.top, b.box.top) + gap;
+          if (ox <= 0 || oy <= 0) continue;
+
+          const pushVert = oy <= ox;
+          const sign = pushVert ? (b.fy >= a.fy ? 1 : -1) : (b.fx >= a.fx ? 1 : -1);
+          const dist = (pushVert ? oy : ox) + 0.6;
+          const aW = b.priority > a.priority ? 0.15 : a.priority > b.priority ? 0.85 : 0.5;
+          const bW = 1 - aW;
+
+          const nextA = this.clampPos(a.fx + (pushVert ? 0 : -sign * dist * aW), a.fy + (pushVert ? -sign * dist * aW : 0), a);
+          const nextB = this.clampPos(b.fx + (pushVert ? 0 : sign * dist * bW), b.fy + (pushVert ? sign * dist * bW : 0), b);
+
+          const prevCost = this.scoreWithoutSelf(a, placed, i) + this.scoreWithoutSelf(b, placed, j);
+          const oldA = { fx: a.fx, fy: a.fy, box: a.box };
+          const oldB = { fx: b.fx, fy: b.fy, box: b.box };
+          a.fx = nextA.x; a.fy = nextA.y; a.box = rectFromCenter(a.fx, a.fy, a.w, a.h);
+          b.fx = nextB.x; b.fy = nextB.y; b.box = rectFromCenter(b.fx, b.fy, b.w, b.h);
+          const newCost = this.scoreWithoutSelf(a, placed, i) + this.scoreWithoutSelf(b, placed, j);
+          if (newCost > prevCost + 1) {
+            a.fx = oldA.fx; a.fy = oldA.fy; a.box = oldA.box;
+            b.fx = oldB.fx; b.fy = oldB.fy; b.box = oldB.box;
+          } else {
+            moved = true;
+          }
+        }
+      }
+      if (!moved) break;
+    }
+
+    // 1. Subtle dashed leader lines (under labels & pills)
+    for (const item of placed) {
+      if (!item.anchorPt || !item.leaderCol) continue;
+      const movedFromOrig = Math.hypot(item.fx - item.x, item.fy - item.y);
+      const distFromAnchor = Math.hypot(item.fx - item.anchorPt.x, item.fy - item.anchorPt.y);
+      if (item.forceLeader || (distFromAnchor > item.leaderThreshold && movedFromOrig > 12)) {
+        drawLine(this.ctx, item.anchorPt, { x: item.fx, y: item.fy }, item.leaderCol, 1.1, [3, 3]);
+      }
+    }
+
+    // 2. Vertex labels (after all handles, non-overlapping with pills)
+    for (const item of placed) {
+      if (item.kind !== 'label') continue;
+      this.ctx.save();
+      this.ctx.font = `900 ${item.fs}px "PingFang HK", "Noto Sans HK", system-ui, sans-serif`;
+      this.ctx.textAlign = 'center';
+      this.ctx.textBaseline = 'middle';
+      this.ctx.shadowColor = item.pal.shadow;
+      this.ctx.shadowBlur = item.pal.isLight ? 4 : 7;
+      this.ctx.fillStyle = item.col;
+      this.ctx.fillText(item.text, item.fx, item.fy);
+      this.ctx.restore();
+    }
+
+    // 3. Pills drawn crisp on top
+    for (const item of placed) {
+      if (item.kind !== 'pill') continue;
+      drawPill(this.ctx, item.fx, item.fy, item.text, item.fg, item.bg, item.bd, item.fs, item.padX, item.padY);
+    }
+  }
+}
+
 export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
   const rect = canvas.getBoundingClientRect();
   const w = Math.max(240, rect.width || 600);
@@ -417,10 +736,13 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
     (sub === 'alt' && !computed.isAtLimit);
   let topBanner = null;
 
+  const domObstacles = Array.isArray(opts.domObstacles) ? opts.domObstacles : [];
+  const annot = new AnnotationManager(ctx, w, h, domObstacles);
+
   const isNarrow = w < 760;
   const isShort = h < 260;
-  const topPad = isShort ? 28 : (hasTopBanner ? (isNarrow ? 80 : 60) : (isNarrow ? 50 : 44));
-  const botPad = isShort ? 30 : (isNarrow ? 56 : 62);
+  const topPad = isShort ? (hasTopBanner ? 38 : 26) : (hasTopBanner ? (isNarrow ? 94 : 60) : (isNarrow ? 54 : 44));
+  const botPad = isShort ? 48 : (isNarrow ? 56 : 62);
   const leftPad = hasMascot ? 78 : 18;
   const rightPad = hasFloatingTele ? 256 : 18;
   const availW = Math.max(150, w - leftPad - rightPad);
@@ -433,7 +755,7 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
 
   if (sub === 'kite') {
     baseR = availMin * 0.34;
-    cx = leftPad + availW * 0.34;
+    cx = leftPad + availW * (isNarrow ? 0.36 : 0.40);
   } else if (sub === 'concyclic') {
     baseR = availMin * 0.35;
   } else if (sub === 'ext') {
@@ -447,21 +769,66 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
     baseR = availMin * 0.37;
   }
 
-  let R = clamp(baseR * zoom, 38, Math.max(42, availMin * 0.54));
+  let R = clamp(baseR * zoom, 36, Math.max(42, availMin * 0.54));
 
   if (sub === 'kite') {
-    const maxReach = Math.max(1.5, Math.hypot(computed.kx, computed.ky) / rWorld);
-    const availRight = (w - rightPad - 20) - cx;
-    if (availRight > 40 && maxReach * R > availRight) {
-      R = Math.max(38, availRight / maxReach);
-    }
+    const kxn = (computed.kx || 0) / rWorld;
+    const kyn = (computed.ky || 0) / rWorld;
+    let maxR = R;
+    if (kxn > 0.01) maxR = Math.min(maxR, ((w - rightPad - 28) - cx) / kxn);
+    if (kxn < -0.01) maxR = Math.min(maxR, (cx - (leftPad + 28)) / (-kxn));
+    if (kyn > 0.01) maxR = Math.min(maxR, (cy - (topPad + 24)) / kyn);
+    if (kyn < -0.01) maxR = Math.min(maxR, ((h - botPad - 24) - cy) / (-kyn));
+    R = Math.max(36, maxR);
   }
+
+  const isCompact = R < 100 || isShort;
+  const reasonObs = domObstacles.find((o) => o.sel === '#reason-bar');
+  const safeRect = {
+    left: leftPad + 14,
+    top: topPad + 10,
+    right: w - rightPad - 14,
+    bottom: reasonObs ? Math.min(h - 14, reasonObs.top - 14) : (h - botPad - 6),
+  };
+  const rotVec = (u, deg) => {
+    const r = degToRad(deg);
+    const c = Math.cos(r);
+    const s = Math.sin(r);
+    return { x: u.x * c - u.y * s, y: u.x * s + u.y * c };
+  };
+  const vFs = isCompact ? 12 : 14;
+  const vGap = isCompact ? 13.5 : 14;
+  const addRadVert = (id, pt, text, col = pal.ink, ownHandle = null, fs = vFs) => {
+    const p0 = annot.radialLabelPos(pt, cx, cy, text, fs, vGap);
+    const c1 = annot.radialLabelPos(pt, rotVec(p0.u, 22), 0, text, fs, vGap, true);
+    const c2 = annot.radialLabelPos(pt, rotVec(p0.u, -22), 0, text, fs, vGap, true);
+    const c3 = annot.radialLabelPos(pt, { x: -p0.u.x, y: -p0.u.y }, 0, text, fs, vGap + 2, true);
+    annot.addVertexLabel({
+      id,
+      x: p0.x,
+      y: p0.y,
+      text,
+      col,
+      pal,
+      fs,
+      ownHandle,
+      anchorPt: pt,
+      candidates: [
+        { x: c1.x, y: c1.y },
+        { x: c2.x, y: c2.y },
+        { x: c3.x, y: c3.y },
+      ],
+    });
+  };
 
   const sx = R / rWorld;
   const sy = sx; // STRICT EQUAL ASPECT CONTRACT
   const toScreen = (pt) => ({ x: cx + pt.x * sx, y: cy - pt.y * sy });
   const handles = [];
-  const pushHandle = (id, sPt, kind, hitR = 24) => handles.push({ id, x: sPt.x, y: sPt.y, kind, hitR });
+  const pushHandle = (id, sPt, kind, hitR = 24) => {
+    handles.push({ id, x: sPt.x, y: sPt.y, kind, hitR });
+    annot.addPointObstacle(sPt.x, sPt.y, 13.5, id, true);
+  };
 
   const O = toScreen(computed.O || { x: 0, y: 0 });
   const circleStroke = sub === 'concyclic' ? pal.circleSoft : pal.circle;
@@ -470,6 +837,7 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
 
   // Subtle origin marker
   drawDot(ctx, O, 4.2, pal.gold, pal.bg, 1.4);
+  annot.addPointObstacle(O.x, O.y, 6, 'O', false);
 
   /* ------------ STATION 1: perp / equal ------------ */
   if (sub === 'perp') {
@@ -479,14 +847,16 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
     const P = toScreen(computed.P);
     const F = toScreen(computed.F);
     const col = pal.pink;
-    let deferredPerpPill = null;
+    const uAB = normVec(B.x - A.x, B.y - A.y, 1, 0);
+    const distOMPx = Math.hypot(M.x - O.x, M.y - O.y);
+    let uOut = distOMPx > 2 ? normVec(M.x - O.x, M.y - O.y, 0, 1) : { x: -uAB.y, y: uAB.x };
+    if (distOMPx <= 2 && uOut.y < 0) uOut = { x: -uOut.x, y: -uOut.y };
 
     drawLine(ctx, O, A, hexAlpha(pal.gold, '55'), 1.5, [4, 4]);
     drawLine(ctx, O, B, hexAlpha(pal.gold, '55'), 1.5, [4, 4]);
     drawLine(ctx, A, B, pal.creamLine, 2.9);
 
     if (computed.offCentre) {
-      // Draw true O->M faint vs P->F warning / special case / centre return
       drawLine(ctx, O, M, hexAlpha(pal.mint, '66'), 1.6, [4, 4]);
       drawRightAngle(ctx, M, O, A, 10, hexAlpha(pal.mint, '88'), 1.6);
       if (!computed.footOnSegment) {
@@ -498,32 +868,52 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
       drawLine(ctx, P, F, pfCol, 2.8, [], pal.isLight ? 0 : 6);
       drawRightAngle(ctx, F, P, refEnd, 12, pfCol, 2.2);
       drawDot(ctx, F, 4.5, pfCol, pal.bg, 1.2);
+      annot.addPointObstacle(F.x, F.y, 7, 'F', false);
       drawDragHandle(ctx, P, pfCol, pal, activeHandle === 'P', pulse);
       pushHandle('P', P, 'point');
-      drawVertexLabel(ctx, { x: P.x, y: P.y - 18 }, P.x, P.y, 'P', 2, pfCol, pal, 13.5);
+
+      const uPF = normVec(P.x - F.x, P.y - F.y, 0, -1);
+      const pLbl = annot.radialLabelPos(P, uPF, 0, 'P', isCompact ? 12 : 13.5, 12, true);
+      annot.addVertexLabel({
+        id: 'P',
+        x: pLbl.x,
+        y: pLbl.y,
+        text: 'P',
+        col: pfCol,
+        pal,
+        fs: isCompact ? 12 : 13.5,
+        ownHandle: 'P',
+        candidates: [
+          { x: P.x, y: P.y - 22 },
+          { x: P.x - 22, y: P.y },
+          { x: P.x + 22, y: P.y },
+        ],
+      });
+
       const dp = computed.isBisected ? 2 : sepDp(computed.distAF, computed.distFB, 2);
-      const pillFs = 11.2;
+      const pillFs = isCompact ? 10 : 11.2;
       const pillText = `AF=${formatNum(computed.distAF, dp)} ${computed.isBisected ? '=' : '≠'} FB=${formatNum(computed.distFB, dp)}`;
-      ctx.save();
-      ctx.font = `800 ${pillFs}px "PingFang HK", "Noto Sans HK", ui-monospace, Menlo, monospace`;
-      const halfW = ctx.measureText(pillText).width / 2 + 7;
-      ctx.restore();
-      const halfH = pillFs / 2 + 3.5;
-      let pillX = F.x;
-      let pillY = F.y + 26;
+      const pillSz = measurePillSize(ctx, pillText, pillFs);
+      const halfW = pillSz.w / 2;
+      const halfH = pillSz.h / 2;
+      let pillX = F.x + uOut.x * (halfH + 14);
+      let pillY = F.y + uOut.y * (halfH + 14);
+      let pillCands = [
+        { x: F.x - uOut.x * (halfH + 16), y: F.y - uOut.y * (halfH + 16) },
+        { x: M.x + uOut.x * (halfH + 16), y: M.y + uOut.y * (halfH + 16) },
+      ];
       if (!computed.footOnSegment) {
-        const extDx = F.x - M.x;
-        const extDy = F.y - M.y;
-        const extLen = Math.hypot(extDx, extDy) || 1;
-        const ex = extDx / extLen;
-        const ey = extDy / extLen;
-        const push = Math.abs(ex) * (halfW + 14) + Math.abs(ey) * (halfH + 18);
-        pillX = F.x + ex * push;
-        pillY = F.y + ey * push;
+        const uExt = normVec(F.x - M.x, F.y - M.y, uAB.x, uAB.y);
+        const push = Math.abs(uExt.x) * (halfW + 14) + Math.abs(uExt.y) * (halfH + 18);
+        pillX = F.x + uExt.x * push;
+        pillY = F.y + uExt.y * push;
+        pillCands = [
+          { x: F.x + uOut.x * (halfH + 22) + uExt.x * 16, y: F.y + uOut.y * (halfH + 22) + uExt.y * 16 },
+          { x: F.x - uOut.x * (halfH + 24), y: F.y - uOut.y * (halfH + 24) },
+        ];
       }
-      pillX = clamp(pillX, leftPad + halfW + 8, w - rightPad - halfW - 8);
-      pillY = clamp(pillY, topPad + halfH + 10, h - botPad - halfH - 10);
-      deferredPerpPill = {
+      annot.addPill({
+        id: 'perp-af-fb',
         x: pillX,
         y: pillY,
         text: pillText,
@@ -531,8 +921,13 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
         bg: computed.isThroughCentre ? pal.okBg : computed.isBisected ? pal.pillBg : pal.warnBg,
         bd: computed.isThroughCentre ? pal.okBd : computed.isBisected ? pal.amber : pal.warnBd,
         fs: pillFs,
-        leaderCol: !computed.footOnSegment ? hexAlpha(pfCol, '88') : null,
-      };
+        anchorPt: F,
+        leaderCol: hexAlpha(pfCol, '88'),
+        forceLeader: !computed.footOnSegment,
+        leaderThreshold: 22,
+        candidates: pillCands,
+      });
+
       if (computed.isThroughCentre) {
         topBanner = {
           text: lang === 'en' ? 'P is at centre O: OM ⊥ AB bisects chord!' : 'P 回到圓心 O：OM ⊥ AB 平分弦！',
@@ -560,38 +955,117 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
       }
     } else {
       drawLine(ctx, O, M, col, 2.8, [], pal.isLight ? 0 : 7);
-      drawRightAngle(ctx, M, O, A, 13, col, 2.2);
-      drawTicks(ctx, A, M, 2, 13, col, 2.2);
-      drawTicks(ctx, M, B, 2, 13, col, 2.2);
+      drawRightAngle(ctx, M, O, A, isCompact ? 10 : 13, col, 2.2);
+      drawTicks(ctx, A, M, 2, isCompact ? 10 : 13, col, 2.2);
+      drawTicks(ctx, M, B, 2, isCompact ? 10 : 13, col, 2.2);
       drawDot(ctx, M, 4.8, col, pal.bg, 1.4);
-      drawVertexLabel(ctx, { x: M.x, y: M.y + 21 }, M.x, M.y, 'M', 2, col, pal, 13);
-      drawPill(ctx, (O.x + M.x) / 2 + 34, (O.y + M.y) / 2, `d=${formatNum(computed.distOM)}`, pal.ink, pal.pillBg, col, 11.8);
-      drawPill(ctx, (A.x + M.x) / 2, (A.y + M.y) / 2 - 20, `${formatNum(computed.distAM)}`, col, pal.pillBg, col, 11);
-      drawPill(ctx, (M.x + B.x) / 2, (M.y + B.y) / 2 - 20, `${formatNum(computed.distMB)}`, col, pal.pillBg, col, 11);
+      annot.addPointObstacle(M.x, M.y, 7, 'M', false);
+
+      const mLbl = annot.radialLabelPos(M, uOut, 0, 'M', isCompact ? 11.5 : 13, isCompact ? 9 : 11, true);
+      annot.addVertexLabel({
+        id: 'M',
+        x: mLbl.x,
+        y: mLbl.y,
+        text: 'M',
+        col,
+        pal,
+        fs: isCompact ? 11.5 : 13,
+        candidates: [
+          { x: M.x + uOut.x * 22 + uAB.x * 16, y: M.y + uOut.y * 22 + uAB.y * 16 },
+          { x: M.x + uOut.x * 22 - uAB.x * 16, y: M.y + uOut.y * 22 - uAB.y * 16 },
+        ],
+      });
+
+      const dFs = isCompact ? 9.8 : 11.5;
+      const halfFs = isCompact ? 9.4 : 11;
+      const dTxt = `d=${formatNum(computed.distOM)}`;
+      const dSz = measurePillSize(ctx, dTxt, dFs, isCompact ? 5 : 7, isCompact ? 2.5 : 3.5);
+      const halfOff = isCompact ? 15 : 20;
+      const amMid = { x: (A.x + M.x) / 2, y: (A.y + M.y) / 2 };
+      const mbMid = { x: (M.x + B.x) / 2, y: (M.y + B.y) / 2 };
+      const dSide = Math.abs(uAB.x) * (dSz.w / 2 + 9) + Math.abs(uAB.y) * (dSz.h / 2 + 9);
+      const dPos = distOMPx >= 22
+        ? { x: (O.x + M.x) / 2 + uAB.x * dSide, y: (O.y + M.y) / 2 + uAB.y * dSide }
+        : { x: M.x - uOut.x * (dSz.h / 2 + 16), y: M.y - uOut.y * (dSz.h / 2 + 16) };
+
+      annot.addPill({
+        id: 'perp-d',
+        x: dPos.x,
+        y: dPos.y,
+        text: dTxt,
+        fg: pal.ink,
+        bg: pal.pillBg,
+        bd: col,
+        fs: dFs,
+        padX: isCompact ? 5 : 7,
+        padY: isCompact ? 2.5 : 3.5,
+        anchorPt: distOMPx >= 22 ? { x: (O.x + M.x) / 2, y: (O.y + M.y) / 2 } : M,
+        leaderCol: hexAlpha(col, '88'),
+        leaderThreshold: 22,
+        candidates: [
+          { x: (O.x + M.x) / 2 - uAB.x * dSide, y: (O.y + M.y) / 2 - uAB.y * dSide },
+          { x: M.x - uOut.x * (dSz.h + 18) + uAB.x * 24, y: M.y - uOut.y * (dSz.h + 18) + uAB.y * 24 },
+          { x: O.x - uOut.x * 26, y: O.y - uOut.y * 26 },
+        ],
+      });
+      annot.addPill({
+        id: 'perp-am',
+        x: amMid.x + uOut.x * halfOff,
+        y: amMid.y + uOut.y * halfOff,
+        text: formatNum(computed.distAM),
+        fg: col,
+        bg: pal.pillBg,
+        bd: col,
+        fs: halfFs,
+        padX: isCompact ? 4.5 : 6.5,
+        padY: isCompact ? 2 : 3,
+        anchorPt: amMid,
+        leaderCol: hexAlpha(col, '77'),
+        candidates: [
+          { x: amMid.x - uOut.x * (halfOff + 2), y: amMid.y - uOut.y * (halfOff + 2) },
+          { x: amMid.x + uOut.x * (halfOff + 14), y: amMid.y + uOut.y * (halfOff + 14) },
+        ],
+      });
+      annot.addPill({
+        id: 'perp-mb',
+        x: mbMid.x + uOut.x * halfOff,
+        y: mbMid.y + uOut.y * halfOff,
+        text: formatNum(computed.distMB),
+        fg: col,
+        bg: pal.pillBg,
+        bd: col,
+        fs: halfFs,
+        padX: isCompact ? 4.5 : 6.5,
+        padY: isCompact ? 2 : 3,
+        anchorPt: mbMid,
+        leaderCol: hexAlpha(col, '77'),
+        candidates: [
+          { x: mbMid.x - uOut.x * (halfOff + 2), y: mbMid.y - uOut.y * (halfOff + 2) },
+          { x: mbMid.x + uOut.x * (halfOff + 14), y: mbMid.y + uOut.y * (halfOff + 14) },
+        ],
+      });
     }
 
-    drawVertexLabel(ctx, { x: O.x - 16, y: O.y - 12 }, O.x, O.y, 'O', 2, pal.gold, pal, 13);
+    const oLbl = annot.radialLabelPos(O, { x: -uOut.x, y: -uOut.y }, 0, 'O', isCompact ? 11 : 13, 9, true);
+    annot.addVertexLabel({
+      id: 'O',
+      x: oLbl.x,
+      y: oLbl.y,
+      text: 'O',
+      col: pal.gold,
+      pal,
+      fs: isCompact ? 11 : 13,
+      candidates: [
+        { x: O.x - uAB.x * 16, y: O.y - uAB.y * 16 },
+        { x: O.x + uAB.x * 16, y: O.y + uAB.y * 16 },
+      ],
+    });
     drawDragHandle(ctx, A, col, pal, activeHandle === 'A', pulse);
     drawDragHandle(ctx, B, col, pal, activeHandle === 'B', pulse);
     pushHandle('A', A, 'circle');
     pushHandle('B', B, 'circle');
-    drawVertexLabel(ctx, A, cx, cy, 'A', 21, pal.ink, pal);
-    drawVertexLabel(ctx, B, cx, cy, 'B', 21, pal.ink, pal);
-    if (deferredPerpPill) {
-      if (deferredPerpPill.leaderCol) {
-        drawLine(ctx, F, { x: deferredPerpPill.x, y: deferredPerpPill.y }, deferredPerpPill.leaderCol, 1.1, [3, 3]);
-      }
-      drawPill(
-        ctx,
-        deferredPerpPill.x,
-        deferredPerpPill.y,
-        deferredPerpPill.text,
-        deferredPerpPill.fg,
-        deferredPerpPill.bg,
-        deferredPerpPill.bd,
-        deferredPerpPill.fs
-      );
-    }
+    addRadVert('A', A, 'A', pal.ink, 'A');
+    addRadVert('B', B, 'B', pal.ink, 'B');
   } else if (sub === 'equal') {
     const A = toScreen(computed.A);
     const B = toScreen(computed.B);
@@ -608,30 +1082,122 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
     drawLine(ctx, C, D, c2, 2.9, [], pal.isLight ? 0 : 6);
     drawLine(ctx, O, M1, c1, 1.9, [5, 4]);
     drawLine(ctx, O, M2, c2, 1.9, [5, 4]);
-    drawRightAngle(ctx, M1, O, A, 10, c1, 1.9);
-    drawRightAngle(ctx, M2, O, C, 10, c2, 1.9);
+    drawRightAngle(ctx, M1, O, A, isCompact ? 8 : 10, c1, 1.9);
+    drawRightAngle(ctx, M2, O, C, isCompact ? 8 : 10, c2, 1.9);
     if (computed.chordsEqual) {
-      drawTicks(ctx, A, B, 2, 12, pal.ink, 2.0);
-      drawTicks(ctx, C, D, 2, 12, pal.ink, 2.0);
+      drawTicks(ctx, A, B, 2, isCompact ? 9 : 12, pal.ink, 2.0);
+      drawTicks(ctx, C, D, 2, isCompact ? 9 : 12, pal.ink, 2.0);
     }
     drawDot(ctx, M1, 3.8, c1);
     drawDot(ctx, M2, 3.8, c2);
-    drawPill(ctx, (O.x + M1.x) / 2, (O.y + M1.y) / 2, `d₁=${formatNum(computed.d1, dDp)}`, c1, pal.pillBg, c1, 11);
-    drawPill(ctx, (O.x + M2.x) / 2, (O.y + M2.y) / 2, `d₂=${formatNum(computed.d2, dDp)}`, c2, pal.pillBg, c2, 11);
+    annot.addPointObstacle(M1.x, M1.y, 6, 'M1', false);
+    annot.addPointObstacle(M2.x, M2.y, 6, 'M2', false);
+
+    const d1Len = Math.hypot(M1.x - O.x, M1.y - O.y);
+    const d2Len = Math.hypot(M2.x - O.x, M2.y - O.y);
+    const uAB = normVec(B.x - A.x, B.y - A.y, 1, 0);
+    const uCD = normVec(D.x - C.x, D.y - C.y, 0, 1);
+    const uOM1 = d1Len > 2 ? normVec(M1.x - O.x, M1.y - O.y, -uAB.y, uAB.x) : { x: -uAB.y, y: uAB.x };
+    const uOM2 = d2Len > 2 ? normVec(M2.x - O.x, M2.y - O.y, -uCD.y, uCD.x) : { x: -uCD.y, y: uCD.x };
+    let p1 = { x: -uOM1.y, y: uOM1.x };
+    if (p1.x * (M2.x - M1.x) + p1.y * (M2.y - M1.y) > 0) p1 = { x: -p1.x, y: -p1.y };
+    let p2 = { x: -uOM2.y, y: uOM2.x };
+    if (p2.x * (M1.x - M2.x) + p2.y * (M1.y - M2.y) > 0) p2 = { x: -p2.x, y: -p2.y };
+
+    const eqFs = isCompact ? 9.5 : 11;
+    const eqPadX = isCompact ? 4.5 : 6.5;
+    const eqPadY = isCompact ? 2 : 3;
+    const d1Txt = `d₁=${formatNum(computed.d1, dDp)}`;
+    const d2Txt = `d₂=${formatNum(computed.d2, dDp)}`;
+    const d1Sz = measurePillSize(ctx, d1Txt, eqFs, eqPadX, eqPadY);
+    const d2Sz = measurePillSize(ctx, d2Txt, eqFs, eqPadX, eqPadY);
+
+    const d1Mid = { x: (O.x + M1.x) / 2, y: (O.y + M1.y) / 2 };
+    const d2Mid = { x: (O.x + M2.x) / 2, y: (O.y + M2.y) / 2 };
+    const d1Off = Math.abs(p1.x) * (d1Sz.w / 2 + 6) + Math.abs(p1.y) * (d1Sz.h / 2 + 6);
+    const d2Off = Math.abs(p2.x) * (d2Sz.w / 2 + 6) + Math.abs(p2.y) * (d2Sz.h / 2 + 6);
+    const d1Pos = d1Len >= 26
+      ? { x: d1Mid.x + p1.x * (isCompact ? d1Off * 0.45 : d1Off * 0.65), y: d1Mid.y + p1.y * (isCompact ? d1Off * 0.45 : d1Off * 0.65) }
+      : { x: M1.x + uAB.x * 46, y: M1.y + uAB.y * 46 };
+    const d2Pos = d2Len >= 26
+      ? { x: d2Mid.x + p2.x * (isCompact ? d2Off * 0.45 : d2Off * 0.65), y: d2Mid.y + p2.y * (isCompact ? d2Off * 0.45 : d2Off * 0.65) }
+      : { x: M2.x + uCD.x * 46, y: M2.y + uCD.y * 46 };
+
+    const uO = normVec(-(uOM1.x + uOM2.x), -(uOM1.y + uOM2.y), -uOM1.y, uOM1.x);
+    const oPos = annot.radialLabelPos(O, uO, 0, 'O', isCompact ? 10.5 : 12.5, 9, true);
+    annot.addVertexLabel({
+      id: 'O',
+      x: oPos.x,
+      y: oPos.y,
+      text: 'O',
+      col: pal.gold,
+      pal,
+      fs: isCompact ? 10.5 : 12.5,
+      candidates: [
+        { x: O.x + p1.x * 18, y: O.y + p1.y * 18 },
+        { x: O.x + p2.x * 18, y: O.y + p2.y * 18 },
+        { x: O.x - uO.x * 18, y: O.y - uO.y * 18 },
+      ],
+    });
+
+    annot.addPill({
+      id: 'eq-d1',
+      x: d1Pos.x,
+      y: d1Pos.y,
+      text: d1Txt,
+      fg: c1,
+      bg: pal.pillBg,
+      bd: c1,
+      fs: eqFs,
+      padX: eqPadX,
+      padY: eqPadY,
+      anchorPt: d1Mid,
+      leaderCol: hexAlpha(c1, '88'),
+      leaderThreshold: 18,
+      candidates: [
+        { x: d1Mid.x + p1.x * (d1Off + 8), y: d1Mid.y + p1.y * (d1Off + 8) },
+        { x: d1Mid.x - p1.x * (d1Off + 8), y: d1Mid.y - p1.y * (d1Off + 8) },
+        { x: M1.x + uOM1.x * 20, y: M1.y + uOM1.y * 20 },
+        { x: M1.x + uAB.x * 52, y: M1.y + uAB.y * 52 },
+        { x: M1.x - uAB.x * 52, y: M1.y - uAB.y * 52 },
+      ],
+    });
+    annot.addPill({
+      id: 'eq-d2',
+      x: d2Pos.x,
+      y: d2Pos.y,
+      text: d2Txt,
+      fg: c2,
+      bg: pal.pillBg,
+      bd: c2,
+      fs: eqFs,
+      padX: eqPadX,
+      padY: eqPadY,
+      anchorPt: d2Mid,
+      leaderCol: hexAlpha(c2, '88'),
+      leaderThreshold: 18,
+      candidates: [
+        { x: d2Mid.x + p2.x * (d2Off + 8), y: d2Mid.y + p2.y * (d2Off + 8) },
+        { x: d2Mid.x - p2.x * (d2Off + 8), y: d2Mid.y - p2.y * (d2Off + 8) },
+        { x: M2.x + uOM2.x * 20, y: M2.y + uOM2.y * 20 },
+        { x: M2.x + uCD.x * 52, y: M2.y + uCD.y * 52 },
+        { x: M2.x - uCD.x * 52, y: M2.y - uCD.y * 52 },
+      ],
+    });
 
     drawDragHandle(ctx, A, c1, pal, activeHandle === 'A', pulse);
     drawDragHandle(ctx, B, c1, pal, activeHandle === 'B', pulse);
     drawDragHandle(ctx, C, c2, pal, activeHandle === 'C', pulse);
     drawDot(ctx, D, 5.2, c2, pal.bg, 1.4);
+    annot.addPointObstacle(D.x, D.y, 7.5, 'D', false);
     pushHandle('A', A, 'circle');
     pushHandle('B', B, 'circle');
     pushHandle('C', C, 'circle');
 
-    drawVertexLabel(ctx, { x: O.x - 14, y: O.y - 12 }, O.x, O.y, 'O', 2, pal.gold, pal, 12.5);
-    drawVertexLabel(ctx, A, cx, cy, 'A', 20, pal.ink, pal);
-    drawVertexLabel(ctx, B, cx, cy, 'B', 20, pal.ink, pal);
-    drawVertexLabel(ctx, C, cx, cy, 'C', 20, pal.ink, pal);
-    drawVertexLabel(ctx, D, cx, cy, 'D', 20, pal.ink, pal);
+    addRadVert('A', A, 'A', pal.ink, 'A');
+    addRadVert('B', B, 'B', pal.ink, 'B');
+    addRadVert('C', C, 'C', pal.ink, 'C');
+    addRadVert('D', D, 'D', pal.ink, null);
 
     topBanner = {
       text: computed.chordsEqual
@@ -649,15 +1215,11 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
     const C = toScreen(computed.C);
     const col = pal.coral;
 
-    // Highlight exact subtended arc
     drawArcStroke(ctx, cx, cy, R, computed.subtStart, computed.subtSweep, col, 4.4, pal.isLight ? 0 : 9);
 
-    // Draw angle sectors (supporting REFLEX > 180° accurately!)
-    const isCompact = R < 100;
     const scC = shortArcCCW(screenAngleDeg(C, A), screenAngleDeg(C, B));
     drawSectorScreen(ctx, C, isCompact ? 20 : 38, scC.start, scC.sweep, hexAlpha(col, '36'), col, 2.1);
 
-    // Central sector matches the subtended arc directly
     const sStartO = computed.subtStart;
     const sSweepO = computed.subtSweep;
     drawSectorScreen(ctx, O, isCompact ? (computed.isReflex ? 20 : 18) : (computed.isReflex ? 36 : 32), sStartO, sSweepO, hexAlpha(pal.gold, computed.isReflex ? '38' : '2c'), computed.isReflex ? pal.amber : col, 2.2);
@@ -667,25 +1229,56 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
     drawLine(ctx, O, A, pal.gold, 2.6, [], pal.isLight ? 0 : 5);
     drawLine(ctx, O, B, pal.gold, 2.6, [], pal.isLight ? 0 : 5);
 
-    const lblCPos = bisectPoint(C, A, B, isCompact ? Math.min(34, R * 0.42) : 56);
+    const dC = clamp(R * 0.29, 26, 54);
+    const dO = clamp(R * 0.28, 24, 52);
+    const lblCPos = bisectPoint(C, A, B, dC);
     const midORad = degToRad(sStartO + sSweepO / 2);
-    const lblODist = isCompact ? Math.min(34, R * 0.50) : 52;
-    const lblOPos = { x: O.x + Math.cos(midORad) * lblODist, y: O.y - Math.sin(midORad) * lblODist };
-    const pillFs = isCompact ? 9.8 : 13.5;
+    const uMidO = { x: Math.cos(midORad), y: -Math.sin(midORad) };
+    const lblOPos = { x: O.x + uMidO.x * dO, y: O.y + uMidO.y * dO };
+    const pillFs = isCompact ? 9.8 : isNarrow ? 11.5 : 13.5;
 
-    drawPill(ctx, lblCPos.x, lblCPos.y, formatAngle(computed.inscribedDeg), pal.ink, pal.pillBg, col, pillFs, isCompact ? 4.5 : 7, isCompact ? 2 : 3.5);
-    drawPill(
-      ctx,
-      lblOPos.x,
-      lblOPos.y,
-      computed.isReflex ? `${lang === 'en' ? 'Refl. ' : '反角 '}${formatAngle(computed.centralDeg)}` : formatAngle(computed.centralDeg),
-      pal.ink,
-      pal.pillBg,
-      computed.isReflex ? pal.amber : col,
-      pillFs,
-      isCompact ? 4.5 : 7,
-      isCompact ? 2 : 3.5
-    );
+    const uCA_bis = normVec(lblCPos.x - C.x, lblCPos.y - C.y, 0, 1);
+    const pCA = { x: -uCA_bis.y, y: uCA_bis.x };
+    annot.addPill({
+      id: 'centre-c',
+      x: lblCPos.x,
+      y: lblCPos.y,
+      text: formatAngle(computed.inscribedDeg),
+      fg: pal.ink,
+      bg: pal.pillBg,
+      bd: col,
+      fs: pillFs,
+      padX: isCompact ? 4.5 : 7,
+      padY: isCompact ? 2 : 3.5,
+      anchorPt: C,
+      leaderCol: hexAlpha(col, '77'),
+      leaderThreshold: dC + 14,
+      candidates: [
+        bisectPoint(C, A, B, dC + 18),
+        bisectPoint(C, A, B, Math.max(20, dC - 14)),
+        { x: lblCPos.x + pCA.x * 20, y: lblCPos.y + pCA.y * 20 },
+        { x: lblCPos.x - pCA.x * 20, y: lblCPos.y - pCA.y * 20 },
+      ],
+    });
+    annot.addPill({
+      id: 'centre-o',
+      x: lblOPos.x,
+      y: lblOPos.y,
+      text: computed.isReflex ? `${lang === 'en' ? 'Refl. ' : '反角 '}${formatAngle(computed.centralDeg)}` : formatAngle(computed.centralDeg),
+      fg: pal.ink,
+      bg: pal.pillBg,
+      bd: computed.isReflex ? pal.amber : col,
+      fs: pillFs,
+      padX: isCompact ? 4.5 : 7,
+      padY: isCompact ? 2 : 3.5,
+      anchorPt: O,
+      leaderCol: hexAlpha(computed.isReflex ? pal.amber : col, '77'),
+      leaderThreshold: dO + 14,
+      candidates: [
+        { x: O.x + uMidO.x * (dO + 18), y: O.y + uMidO.y * (dO + 18) },
+        { x: O.x + uMidO.x * Math.max(20, dO - 14), y: O.y + uMidO.y * Math.max(20, dO - 14) },
+      ],
+    });
 
     drawDragHandle(ctx, A, pal.gold, pal, activeHandle === 'A', pulse);
     drawDragHandle(ctx, B, pal.gold, pal, activeHandle === 'B', pulse);
@@ -694,10 +1287,23 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
     pushHandle('B', B, 'circle');
     pushHandle('C', C, 'circle');
 
-    drawVertexLabel(ctx, { x: O.x + (isCompact ? 11 : 0), y: O.y - (isCompact ? 12 : 16) }, O.x, O.y, 'O', 2, pal.gold, pal, isCompact ? 11 : 12.5);
-    drawVertexLabel(ctx, A, cx, cy, 'A', isCompact ? 16 : 21, pal.ink, pal, isCompact ? 12 : 14);
-    drawVertexLabel(ctx, B, cx, cy, 'B', isCompact ? 16 : 21, pal.ink, pal, isCompact ? 12 : 14);
-    drawVertexLabel(ctx, C, cx, cy, 'C', isCompact ? 15 : 21, pal.ink, pal, isCompact ? 12 : 14);
+    const oPos = annot.radialLabelPos(O, { x: -uMidO.x, y: -uMidO.y }, 0, 'O', isCompact ? 11 : 12.5, 9, true);
+    annot.addVertexLabel({
+      id: 'O',
+      x: oPos.x,
+      y: oPos.y,
+      text: 'O',
+      col: pal.gold,
+      pal,
+      fs: isCompact ? 11 : 12.5,
+      candidates: [
+        { x: O.x - uMidO.y * 16, y: O.y + uMidO.x * 16 },
+        { x: O.x + uMidO.y * 16, y: O.y - uMidO.x * 16 },
+      ],
+    });
+    addRadVert('A', A, 'A', pal.ink, 'A');
+    addRadVert('B', B, 'B', pal.ink, 'B');
+    addRadVert('C', C, 'C', pal.ink, 'C');
   } else if (sub === 'semi') {
     /* ------------ STATION 2b: Semicircle 90° ------------ */
     const A = toScreen(computed.A);
@@ -708,20 +1314,91 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
     drawLine(ctx, A, B, pal.gold, 3.0, [], pal.isLight ? 0 : 6);
     drawLine(ctx, A, C, col, 2.7, [], pal.isLight ? 0 : 6);
     drawLine(ctx, B, C, col, 2.7, [], pal.isLight ? 0 : 6);
-    drawRightAngle(ctx, C, A, B, 14, col, 2.4);
+    drawRightAngle(ctx, C, A, B, isCompact ? 10 : 14, col, 2.4);
 
-    // Excluded endpoints A, B hollow rings
     drawExcludedRing(ctx, A, pal.coral, pal.bg);
     drawExcludedRing(ctx, B, pal.coral, pal.bg);
+    annot.addPointObstacle(A.x, A.y, 10, 'A', false);
+    annot.addPointObstacle(B.x, B.y, 10, 'B', false);
     drawDragHandle(ctx, C, col, pal, activeHandle === 'C', pulse);
     pushHandle('C', C, 'circle');
 
-    const lblC = bisectPoint(C, A, B, 42);
-    drawPill(ctx, lblC.x, lblC.y, '90°', pal.ink, pal.pillBg, col, 13.5);
-    drawVertexLabel(ctx, { x: O.x, y: O.y + 16 }, O.x, O.y, 'O', 2, pal.gold, pal, 12.5);
-    drawVertexLabel(ctx, A, cx, cy, lang === 'en' ? 'A (excl.)' : 'A (除外)', 28, pal.coral, pal, 11.5);
-    drawVertexLabel(ctx, B, cx, cy, lang === 'en' ? 'B (excl.)' : 'B (除外)', 28, pal.coral, pal, 11.5);
-    drawVertexLabel(ctx, C, cx, cy, 'C', 21, pal.ink, pal);
+    const uAB = normVec(B.x - A.x, B.y - A.y, 1, 0);
+    let uPerp = { x: -uAB.y, y: uAB.x };
+    if (uPerp.x * (C.x - O.x) + uPerp.y * (C.y - O.y) > 0) uPerp = { x: -uPerp.x, y: -uPerp.y };
+
+    const lblC = bisectPoint(C, A, B, clamp(R * 0.25, 24, 42));
+    annot.addPill({
+      id: 'semi-90',
+      x: lblC.x,
+      y: lblC.y,
+      text: '90°',
+      fg: pal.ink,
+      bg: pal.pillBg,
+      bd: col,
+      fs: isCompact ? 10.5 : 13.5,
+      padX: isCompact ? 5 : 7,
+      padY: isCompact ? 2.5 : 3.5,
+      anchorPt: C,
+      leaderCol: hexAlpha(col, '77'),
+      candidates: [
+        bisectPoint(C, A, B, clamp(R * 0.36, 36, 58)),
+        bisectPoint(C, A, B, clamp(R * 0.19, 20, 32)),
+      ],
+    });
+
+    const oPos = annot.radialLabelPos(O, uPerp, 0, 'O', isCompact ? 11 : 12.5, 9, true);
+    annot.addVertexLabel({
+      id: 'O',
+      x: oPos.x,
+      y: oPos.y,
+      text: 'O',
+      col: pal.gold,
+      pal,
+      fs: isCompact ? 11 : 12.5,
+      candidates: [
+        { x: O.x - uPerp.x * 16, y: O.y - uPerp.y * 16 },
+      ],
+    });
+
+    const exclTxtA = lang === 'en' ? 'A (excl.)' : 'A (除外)';
+    const exclTxtB = lang === 'en' ? 'B (excl.)' : 'B (除外)';
+    const exclFs = isCompact ? 10.2 : 11.5;
+    const pA = annot.radialLabelPos(A, cx, cy, exclTxtA, exclFs, 11);
+    const pB = annot.radialLabelPos(B, cx, cy, exclTxtB, exclFs, 11);
+    const pAAway = annot.radialLabelPos(A, uPerp, 0, exclTxtA, exclFs, 12, true);
+    const pBAway = annot.radialLabelPos(B, uPerp, 0, exclTxtB, exclFs, 12, true);
+    annot.addVertexLabel({
+      id: 'A',
+      x: pA.x,
+      y: pA.y,
+      text: exclTxtA,
+      col: pal.coral,
+      pal,
+      fs: exclFs,
+      anchorPt: A,
+      candidates: [
+        { x: pAAway.x, y: pAAway.y },
+        { x: A.x + uPerp.x * 26 - uAB.x * 12, y: A.y + uPerp.y * 26 - uAB.y * 12 },
+        { x: A.x + uPerp.x * 26 + uAB.x * 18, y: A.y + uPerp.y * 26 + uAB.y * 18 },
+      ],
+    });
+    annot.addVertexLabel({
+      id: 'B',
+      x: pB.x,
+      y: pB.y,
+      text: exclTxtB,
+      col: pal.coral,
+      pal,
+      fs: exclFs,
+      anchorPt: B,
+      candidates: [
+        { x: pBAway.x, y: pBAway.y },
+        { x: B.x + uPerp.x * 26 + uAB.x * 12, y: B.y + uPerp.y * 26 + uAB.y * 12 },
+        { x: B.x + uPerp.x * 26 - uAB.x * 18, y: B.y + uPerp.y * 26 - uAB.y * 18 },
+      ],
+    });
+    addRadVert('C', C, 'C', pal.ink, 'C');
   } else if (sub === 'same') {
     /* ------------ STATION 2c: Same Segment ------------ */
     const A = toScreen(computed.A);
@@ -738,15 +1415,58 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
     drawLine(ctx, A, D, dCol, 2.5);
     drawLine(ctx, B, D, dCol, 2.5);
 
+    const secR = isCompact ? 20 : 32;
     const scC = shortArcCCW(screenAngleDeg(C, A), screenAngleDeg(C, B));
-    drawSectorScreen(ctx, C, 32, scC.start, scC.sweep, hexAlpha(cCol, '30'), cCol, 2.0);
+    drawSectorScreen(ctx, C, secR, scC.start, scC.sweep, hexAlpha(cCol, '30'), cCol, 2.0);
     const scD = shortArcCCW(screenAngleDeg(D, A), screenAngleDeg(D, B));
-    drawSectorScreen(ctx, D, 32, scD.start, scD.sweep, hexAlpha(dCol, '30'), dCol, 2.0);
+    drawSectorScreen(ctx, D, secR, scD.start, scD.sweep, hexAlpha(dCol, '30'), dCol, 2.0);
 
-    const pC = bisectPoint(C, A, B, 49);
-    const pD = bisectPoint(D, A, B, 49);
-    drawPill(ctx, pC.x, pC.y, formatAngle(computed.angleC), pal.ink, pal.pillBg, cCol, 12.8);
-    drawPill(ctx, pD.x, pD.y, formatAngle(computed.angleD), pal.ink, pal.pillBg, dCol, 12.8);
+    const distS = clamp(R * 0.27, 24, 48);
+    const pillFs = isCompact ? 9.8 : isNarrow ? 11.2 : 12.8;
+    const pC = bisectPoint(C, A, B, distS);
+    const pD = bisectPoint(D, A, B, distS);
+    const uCD = normVec(C.x - D.x, C.y - D.y, -1, 0);
+
+    annot.addPill({
+      id: 'same-c',
+      x: pC.x,
+      y: pC.y,
+      text: formatAngle(computed.angleC),
+      fg: pal.ink,
+      bg: pal.pillBg,
+      bd: cCol,
+      fs: pillFs,
+      padX: isCompact ? 4.5 : 7,
+      padY: isCompact ? 2 : 3.5,
+      anchorPt: C,
+      leaderCol: hexAlpha(cCol, '77'),
+      leaderThreshold: distS + 14,
+      candidates: [
+        { x: pC.x + uCD.x * 22, y: pC.y + uCD.y * 22 },
+        bisectPoint(C, A, B, distS + 18),
+        bisectPoint(C, A, B, Math.max(18, distS - 14)),
+      ],
+    });
+    annot.addPill({
+      id: 'same-d',
+      x: pD.x,
+      y: pD.y,
+      text: formatAngle(computed.angleD),
+      fg: pal.ink,
+      bg: pal.pillBg,
+      bd: dCol,
+      fs: pillFs,
+      padX: isCompact ? 4.5 : 7,
+      padY: isCompact ? 2 : 3.5,
+      anchorPt: D,
+      leaderCol: hexAlpha(dCol, '77'),
+      leaderThreshold: distS + 14,
+      candidates: [
+        { x: pD.x - uCD.x * 22, y: pD.y - uCD.y * 22 },
+        bisectPoint(D, A, B, distS + 20),
+        bisectPoint(D, A, B, Math.max(18, distS - 14)),
+      ],
+    });
 
     topBanner = {
       text: computed.sameArc
@@ -764,10 +1484,12 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
     pushHandle('D', D, 'circle');
     drawDot(ctx, A, 5, pal.gold, pal.bg, 1.3);
     drawDot(ctx, B, 5, pal.gold, pal.bg, 1.3);
-    drawVertexLabel(ctx, A, cx, cy, 'A', 20, pal.ink, pal);
-    drawVertexLabel(ctx, B, cx, cy, 'B', 20, pal.ink, pal);
-    drawVertexLabel(ctx, C, cx, cy, 'C', 20, cCol, pal);
-    drawVertexLabel(ctx, D, cx, cy, 'D', 20, dCol, pal);
+    annot.addPointObstacle(A.x, A.y, 7, 'A', false);
+    annot.addPointObstacle(B.x, B.y, 7, 'B', false);
+    addRadVert('A', A, 'A', pal.ink, null);
+    addRadVert('B', B, 'B', pal.ink, null);
+    addRadVert('C', C, 'C', cCol, 'C');
+    addRadVert('D', D, 'D', dCol, 'D');
   } else if (sub === 'opp') {
     /* ------------ STATION 3a: Cyclic Quad & OABC Fake Trap ------------ */
     if (computed.trapOABC) {
@@ -778,11 +1500,11 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
 
       drawArcStroke(ctx, cx, cy, R, computed.subtStart, computed.subtSweep, isRefl ? pal.amber : pal.coral, 4.0, pal.isLight ? 0 : 7);
       const sB = shortArcCCW(screenAngleDeg(B, A), screenAngleDeg(B, C));
-      drawSectorScreen(ctx, B, 36, sB.start, sB.sweep, hexAlpha(pal.cyan, '34'), pal.cyan, 2.2);
+      drawSectorScreen(ctx, B, isCompact ? 22 : 36, sB.start, sB.sweep, hexAlpha(pal.cyan, '34'), pal.cyan, 2.2);
       const sO = shortArcCCW(screenAngleDeg(O, A), screenAngleDeg(O, C));
-      drawSectorScreen(ctx, O, 30, sO.start, sO.sweep, hexAlpha(pal.coral, isRefl ? '1c' : '38'), pal.coral, isRefl ? 1.5 : 2.2);
+      drawSectorScreen(ctx, O, isCompact ? 19 : 30, sO.start, sO.sweep, hexAlpha(pal.coral, isRefl ? '1c' : '38'), pal.coral, isRefl ? 1.5 : 2.2);
       if (isRefl) {
-        drawSectorScreen(ctx, O, 36, computed.subtStart, computed.subtSweep, hexAlpha(pal.amber, '34'), pal.amber, 2.2);
+        drawSectorScreen(ctx, O, isCompact ? 23 : 36, computed.subtStart, computed.subtSweep, hexAlpha(pal.amber, '34'), pal.amber, 2.2);
       }
 
       drawLine(ctx, A, B, pal.cyan, 2.8);
@@ -790,16 +1512,122 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
       drawLine(ctx, O, A, pal.coral, 2.8);
       drawLine(ctx, O, C, pal.coral, 2.8);
 
-      const pB = bisectPoint(B, A, C, 54);
-      const pO = bisectPoint(O, A, C, 48);
-      drawPill(ctx, pB.x, pB.y, formatAngle(computed.angleB), pal.ink, pal.pillBg, pal.cyan, 13.5);
+      const dB = clamp(R * 0.27, 22, 50);
+      const dO = clamp(R * 0.23, 20, 44);
+      const dRefl = clamp(R * 0.27, 24, 50);
+      const pillFs = isCompact ? 9.8 : isNarrow ? 11.2 : 13.2;
+      const pB = bisectPoint(B, A, C, dB);
+      const pO = bisectPoint(O, A, C, dO);
+      const uBO = normVec(pO.x - O.x, pO.y - O.y, 0, 1);
+
+      annot.addPill({
+        id: 'oabc-b',
+        x: pB.x,
+        y: pB.y,
+        text: formatAngle(computed.angleB),
+        fg: pal.ink,
+        bg: pal.pillBg,
+        bd: pal.cyan,
+        fs: pillFs,
+        padX: isCompact ? 4.5 : 7,
+        padY: isCompact ? 2 : 3.5,
+        anchorPt: B,
+        leaderCol: hexAlpha(pal.cyan, '77'),
+        leaderThreshold: dB + 14,
+        candidates: [
+          bisectPoint(B, A, C, Math.max(18, dB - 12)),
+          bisectPoint(B, A, C, dB + 16),
+        ],
+      });
+
       if (isRefl) {
         const midReflRad = degToRad(computed.subtStart + computed.subtSweep / 2);
-        const pRefl = { x: O.x + Math.cos(midReflRad) * 52, y: O.y - Math.sin(midReflRad) * 52 };
-        drawPill(ctx, pRefl.x, pRefl.y, `${lang === 'en' ? 'Refl. ' : '反角 '}${formatAngle(computed.reflexAOC)}`, pal.ink, pal.pillBg, pal.amber, 12.6);
-        drawPill(ctx, pO.x, pO.y, formatAngle(computed.interiorAOC), pal.dim, pal.pillBg, hexAlpha(pal.coral, 'aa'), 11.2);
+        const uRefl = { x: Math.cos(midReflRad), y: -Math.sin(midReflRad) };
+        const pRefl = { x: O.x + uRefl.x * dRefl, y: O.y + uRefl.y * dRefl };
+        annot.addPill({
+          id: 'oabc-refl',
+          x: pRefl.x,
+          y: pRefl.y,
+          text: `${lang === 'en' ? 'Refl. ' : '反角 '}${formatAngle(computed.reflexAOC)}`,
+          fg: pal.ink,
+          bg: pal.pillBg,
+          bd: pal.amber,
+          fs: isCompact ? 9.4 : isNarrow ? 10.6 : 12.6,
+          padX: isCompact ? 4 : 6.5,
+          padY: isCompact ? 2 : 3,
+          anchorPt: O,
+          leaderCol: hexAlpha(pal.amber, '88'),
+          leaderThreshold: dRefl + 14,
+          candidates: [
+            { x: O.x + uRefl.x * (dRefl + 18), y: O.y + uRefl.y * (dRefl + 18) },
+            { x: O.x + uRefl.x * Math.max(22, dRefl - 10), y: O.y + uRefl.y * Math.max(22, dRefl - 10) },
+          ],
+        });
+        annot.addPill({
+          id: 'oabc-int',
+          x: pO.x,
+          y: pO.y,
+          text: formatAngle(computed.interiorAOC),
+          fg: pal.dim,
+          bg: pal.pillBg,
+          bd: hexAlpha(pal.coral, 'aa'),
+          fs: isCompact ? 9.2 : isNarrow ? 10 : 11.2,
+          padX: isCompact ? 4 : 6,
+          padY: isCompact ? 1.8 : 2.8,
+          anchorPt: O,
+          leaderCol: hexAlpha(pal.coral, '77'),
+          leaderThreshold: dO + 12,
+          candidates: [
+            { x: O.x + uBO.x * (dO + 16), y: O.y + uBO.y * (dO + 16) },
+            { x: O.x - uRefl.y * 28, y: O.y + uRefl.x * 28 },
+            { x: O.x + uRefl.y * 28, y: O.y - uRefl.x * 28 },
+          ],
+        });
+        const oLbl = annot.radialLabelPos(O, { x: -uRefl.x, y: -uRefl.y }, 0, 'O', isCompact ? 11 : 13, 8, true);
+        annot.addVertexLabel({
+          id: 'O',
+          x: oLbl.x,
+          y: oLbl.y,
+          text: 'O',
+          col: pal.gold,
+          pal,
+          fs: isCompact ? 11 : 13,
+          candidates: [
+            { x: O.x, y: O.y - 16 },
+            { x: O.x - uBO.x * 16, y: O.y - uBO.y * 16 },
+          ],
+        });
       } else {
-        drawPill(ctx, pO.x, pO.y, formatAngle(computed.interiorAOC), pal.ink, pal.pillBg, pal.coral, 13.5);
+        annot.addPill({
+          id: 'oabc-int',
+          x: pO.x,
+          y: pO.y,
+          text: formatAngle(computed.interiorAOC),
+          fg: pal.ink,
+          bg: pal.pillBg,
+          bd: pal.coral,
+          fs: pillFs,
+          padX: isCompact ? 4.5 : 7,
+          padY: isCompact ? 2 : 3.5,
+          anchorPt: O,
+          leaderCol: hexAlpha(pal.coral, '77'),
+          leaderThreshold: dO + 14,
+          candidates: [
+            bisectPoint(O, A, C, dO + 16),
+            bisectPoint(O, A, C, Math.max(18, dO - 12)),
+          ],
+        });
+        const oLbl = annot.radialLabelPos(O, { x: -uBO.x, y: -uBO.y }, 0, 'O', isCompact ? 11 : 13, 8, true);
+        annot.addVertexLabel({
+          id: 'O',
+          x: oLbl.x,
+          y: oLbl.y,
+          text: 'O',
+          col: pal.gold,
+          pal,
+          fs: isCompact ? 11 : 13,
+          candidates: [{ x: O.x, y: O.y - 16 }],
+        });
       }
 
       topBanner = {
@@ -819,10 +1647,9 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
       pushHandle('B', B, 'circle');
       pushHandle('C', C, 'circle');
 
-      drawVertexLabel(ctx, { x: O.x, y: O.y - 16 }, O.x, O.y, 'O', 2, pal.gold, pal, 13);
-      drawVertexLabel(ctx, A, cx, cy, 'A', 21, pal.ink, pal);
-      drawVertexLabel(ctx, B, cx, cy, 'B', 21, pal.ink, pal);
-      drawVertexLabel(ctx, C, cx, cy, 'C', 21, pal.ink, pal);
+      addRadVert('A', A, 'A', pal.ink, 'A');
+      addRadVert('B', B, 'B', pal.ink, 'B');
+      addRadVert('C', C, 'C', pal.ink, 'C');
     } else {
       const A = toScreen(computed.A);
       const B = toScreen(computed.B);
@@ -835,18 +1662,38 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
         drawLine(ctx, sPts[i], sPts[(i + 1) % 4], col, 2.7, [], pal.isLight ? 0 : 4);
       }
 
-      // Highlight opposite pair 1 (ordered index 0 and 2)
       const [n1, n2] = computed.oppPair1.names;
       const mapPt = { A, B, C, D };
       const mapAng = { A: computed.angleA, B: computed.angleB, C: computed.angleC, D: computed.angleD };
+      const dQ = clamp(R * 0.26, 22, 48);
+      const pillFs = isCompact ? 9.8 : isNarrow ? 11.2 : 13;
       [0, 2].forEach((idx) => {
         const prev = sPts[(idx + 3) % 4];
         const curr = sPts[idx];
         const next = sPts[(idx + 1) % 4];
         const sc = shortArcCCW(screenAngleDeg(curr, prev), screenAngleDeg(curr, next));
-        drawSectorScreen(ctx, curr, 32, sc.start, sc.sweep, hexAlpha(col, '36'), col, 2.1);
-        const lp = bisectPoint(curr, prev, next, 50);
-        drawPill(ctx, lp.x, lp.y, formatAngle(mapAng[computed.orderedPts[idx].name]), pal.ink, pal.pillBg, col, 13);
+        drawSectorScreen(ctx, curr, isCompact ? 20 : 32, sc.start, sc.sweep, hexAlpha(col, '36'), col, 2.1);
+        const lp = bisectPoint(curr, prev, next, dQ);
+        const name = computed.orderedPts[idx].name;
+        annot.addPill({
+          id: `opp-${name}`,
+          x: lp.x,
+          y: lp.y,
+          text: formatAngle(mapAng[name]),
+          fg: pal.ink,
+          bg: pal.pillBg,
+          bd: col,
+          fs: pillFs,
+          padX: isCompact ? 4.5 : 7,
+          padY: isCompact ? 2 : 3.5,
+          anchorPt: curr,
+          leaderCol: hexAlpha(col, '77'),
+          leaderThreshold: dQ + 14,
+          candidates: [
+            bisectPoint(curr, prev, next, Math.max(18, dQ - 10)),
+            bisectPoint(curr, prev, next, dQ + 14),
+          ],
+        });
       });
 
       topBanner = {
@@ -860,9 +1707,22 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
       for (const id of ['A', 'B', 'C', 'D']) {
         drawDragHandle(ctx, mapPt[id], col, pal, activeHandle === id, pulse);
         pushHandle(id, mapPt[id], 'circle');
-        drawVertexLabel(ctx, mapPt[id], cx, cy, id, 21, pal.ink, pal);
+        addRadVert(id, mapPt[id], id, pal.ink, id);
       }
-      drawVertexLabel(ctx, { x: O.x, y: O.y - 13 }, O.x, O.y, 'O', 2, pal.dim, pal, 12);
+      annot.addVertexLabel({
+        id: 'O',
+        x: O.x,
+        y: O.y - 14,
+        text: 'O',
+        col: pal.dim,
+        pal,
+        fs: isCompact ? 10.5 : 12,
+        candidates: [
+          { x: O.x, y: O.y + 15 },
+          { x: O.x - 16, y: O.y },
+          { x: O.x + 16, y: O.y },
+        ],
+      });
     }
   } else if (sub === 'ext') {
     /* ------------ STATION 3b: Exterior Angle of Cyclic Quad ------------ */
@@ -872,21 +1732,67 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
     const D = toScreen(computed.D);
     const E = toScreen(computed.E);
     const col = pal.orange;
+    const E_draw = clipRayToRect(C, E, safeRect, 28);
+    const uCE = normVec(E.x - C.x, E.y - C.y, 1, 0);
+    const pCE = { x: -uCE.y, y: uCE.x };
+    const perpAwayFromD = (pCE.x * (D.x - C.x) + pCE.y * (D.y - C.y)) > 0 ? { x: -pCE.x, y: -pCE.y } : pCE;
 
+    const secR = isCompact ? 21 : 34;
     const sA = shortArcCCW(screenAngleDeg(A, B), screenAngleDeg(A, D));
-    drawSectorScreen(ctx, A, 34, sA.start, sA.sweep, hexAlpha(col, '38'), col, 2.2);
+    drawSectorScreen(ctx, A, secR, sA.start, sA.sweep, hexAlpha(col, '38'), col, 2.2);
     const sE = shortArcCCW(screenAngleDeg(C, D), screenAngleDeg(C, E));
-    drawSectorScreen(ctx, C, 34, sE.start, sE.sweep, hexAlpha(col, '38'), col, 2.2);
+    drawSectorScreen(ctx, C, secR, sE.start, sE.sweep, hexAlpha(col, '38'), col, 2.2);
 
     drawLine(ctx, A, B, col, 2.6);
-    drawLine(ctx, B, E, col, 2.8);
+    drawLine(ctx, B, E_draw, col, 2.8);
     drawLine(ctx, C, D, col, 2.6);
     drawLine(ctx, D, A, col, 2.6);
 
-    const pA = bisectPoint(A, B, D, 52);
-    const pC = bisectPoint(C, D, E, 52);
-    drawPill(ctx, pA.x, pA.y, formatAngle(computed.intOppAngleBAD), pal.ink, pal.pillBg, col, 13.5);
-    drawPill(ctx, pC.x, pC.y, formatAngle(computed.extAngleDCE), pal.ink, pal.pillBg, col, 13.5);
+    const dExt = clamp(R * 0.28, 24, 50);
+    const pillFs = isCompact ? 9.8 : isNarrow ? 11.2 : 13.5;
+    const pA = bisectPoint(A, B, D, dExt);
+    const pC = bisectPoint(C, D, E, dExt);
+    annot.addPill({
+      id: 'ext-a',
+      x: pA.x,
+      y: pA.y,
+      text: formatAngle(computed.intOppAngleBAD),
+      fg: pal.ink,
+      bg: pal.pillBg,
+      bd: col,
+      fs: pillFs,
+      padX: isCompact ? 4.5 : 7,
+      padY: isCompact ? 2 : 3.5,
+      anchorPt: A,
+      leaderCol: hexAlpha(col, '77'),
+      leaderThreshold: dExt + 14,
+      candidates: [
+        bisectPoint(A, B, D, dExt + 18),
+        bisectPoint(A, B, D, Math.max(20, dExt - 14)),
+      ],
+    });
+    annot.addPill({
+      id: 'ext-c',
+      x: pC.x,
+      y: pC.y,
+      text: formatAngle(computed.extAngleDCE),
+      fg: pal.ink,
+      bg: pal.pillBg,
+      bd: col,
+      fs: pillFs,
+      padX: isCompact ? 4.5 : 7,
+      padY: isCompact ? 2 : 3.5,
+      anchorPt: C,
+      leaderCol: hexAlpha(col, '88'),
+      leaderThreshold: dExt + 14,
+      candidates: [
+        bisectPoint(C, D, E, dExt + 22),
+        { x: C.x + uCE.x * (dExt + 8) + perpAwayFromD.x * 24, y: C.y + uCE.y * (dExt + 8) + perpAwayFromD.y * 24 },
+        { x: C.x + perpAwayFromD.x * 36, y: C.y + perpAwayFromD.y * 36 },
+        bisectPoint(C, D, E, Math.max(22, dExt - 14)),
+        { x: C.x + uCE.x * (dExt * 0.65) - perpAwayFromD.x * 34, y: C.y + uCE.y * (dExt * 0.65) - perpAwayFromD.y * 34 },
+      ],
+    });
 
     const vk = computed.vertexKeys || ['A', 'B', 'C', 'D'];
     drawDragHandle(ctx, A, col, pal, activeHandle === vk[0], pulse);
@@ -898,12 +1804,27 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
     pushHandle(vk[2], C, 'circle');
     pushHandle(vk[3], D, 'circle');
 
-    drawDot(ctx, E, 4, col);
-    drawVertexLabel(ctx, A, cx, cy, vk[0], 21, pal.ink, pal);
-    drawVertexLabel(ctx, B, cx, cy, vk[1], 21, pal.ink, pal);
-    drawVertexLabel(ctx, C, cx, cy, vk[2], 21, pal.ink, pal);
-    drawVertexLabel(ctx, D, cx, cy, vk[3], 21, pal.ink, pal);
-    drawVertexLabel(ctx, { x: E.x + 12, y: E.y + 4 }, C.x, C.y, 'E', 2, col, pal, 13.5);
+    drawDot(ctx, E_draw, 4, col);
+    annot.addPointObstacle(E_draw.x, E_draw.y, 6, 'E', false);
+    addRadVert(vk[0], A, vk[0], pal.ink, vk[0]);
+    addRadVert(vk[1], B, vk[1], pal.ink, vk[1]);
+    addRadVert(vk[2], C, vk[2], pal.ink, vk[2]);
+    addRadVert(vk[3], D, vk[3], pal.ink, vk[3]);
+
+    const eLbl = annot.radialLabelPos(E_draw, uCE, 0, 'E', isCompact ? 11.5 : 13.5, 9, true);
+    annot.addVertexLabel({
+      id: 'E',
+      x: eLbl.x,
+      y: eLbl.y,
+      text: 'E',
+      col,
+      pal,
+      fs: isCompact ? 11.5 : 13.5,
+      candidates: [
+        { x: E_draw.x + perpAwayFromD.x * 16, y: E_draw.y + perpAwayFromD.y * 16 },
+        { x: E_draw.x - perpAwayFromD.x * 16, y: E_draw.y - perpAwayFromD.y * 16 },
+      ],
+    });
   } else if (sub === 'concyclic') {
     /* ------------ STATION 3c: Converse Concyclic Lab ------------ */
     const A = toScreen(computed.A);
@@ -926,16 +1847,52 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
       drawLine(ctx, A, C, hexAlpha(pal.gold, '55'), 1.8, [4, 4]);
     }
 
+    const dC = clamp(R * 0.26, 24, 46);
+    const pillFs = isCompact ? 9.8 : isNarrow ? 11.2 : 12.2;
     const sB = shortArcCCW(screenAngleDeg(B, A), screenAngleDeg(B, C));
-    drawSectorScreen(ctx, B, 30, sB.start, sB.sweep, hexAlpha(pal.cyan, '30'), pal.cyan, 2.0);
-    const pB = bisectPoint(B, A, C, 46);
-    drawPill(ctx, pB.x, pB.y, formatAngle(computed.angleB), pal.ink, pal.pillBg, pal.cyan, 12.2);
+    drawSectorScreen(ctx, B, isCompact ? 19 : 30, sB.start, sB.sweep, hexAlpha(pal.cyan, '30'), pal.cyan, 2.0);
+    const pB = bisectPoint(B, A, C, dC);
+    annot.addPill({
+      id: 'cc-b',
+      x: pB.x,
+      y: pB.y,
+      text: formatAngle(computed.angleB),
+      fg: pal.ink,
+      bg: pal.pillBg,
+      bd: pal.cyan,
+      fs: pillFs,
+      padX: isCompact ? 4.5 : 6.5,
+      padY: isCompact ? 2 : 3,
+      anchorPt: B,
+      leaderCol: hexAlpha(pal.cyan, '77'),
+      candidates: [
+        bisectPoint(B, A, C, Math.max(18, dC - 10)),
+        bisectPoint(B, A, C, dC + 14),
+      ],
+    });
 
     if (!computed.isDegenerate) {
       const sD = shortArcCCW(screenAngleDeg(D, A), screenAngleDeg(D, C));
-      drawSectorScreen(ctx, D, 30, sD.start, sD.sweep, hexAlpha(activeCol, '32'), activeCol, 2.0);
-      const pD = bisectPoint(D, A, C, 46);
-      drawPill(ctx, pD.x, pD.y, formatAngle(computed.angleD), pal.ink, pal.pillBg, activeCol, 12.2);
+      drawSectorScreen(ctx, D, isCompact ? 19 : 30, sD.start, sD.sweep, hexAlpha(activeCol, '32'), activeCol, 2.0);
+      const pD = bisectPoint(D, A, C, dC);
+      annot.addPill({
+        id: 'cc-d',
+        x: pD.x,
+        y: pD.y,
+        text: formatAngle(computed.angleD),
+        fg: pal.ink,
+        bg: pal.pillBg,
+        bd: activeCol,
+        fs: pillFs,
+        padX: isCompact ? 4.5 : 6.5,
+        padY: isCompact ? 2 : 3,
+        anchorPt: D,
+        leaderCol: hexAlpha(activeCol, '77'),
+        candidates: [
+          bisectPoint(D, A, C, dC + 16),
+          bisectPoint(D, A, C, Math.max(18, dC - 10)),
+        ],
+      });
     }
 
     const bannerTxt = computed.isDegenerate
@@ -959,42 +1916,113 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
     drawDot(ctx, A, 5.2, pal.gold, pal.bg, 1.4);
     drawDot(ctx, B, 5.2, pal.gold, pal.bg, 1.4);
     drawDot(ctx, C, 5.2, pal.gold, pal.bg, 1.4);
+    annot.addPointObstacle(A.x, A.y, 7.5, 'A', false);
+    annot.addPointObstacle(B.x, B.y, 7.5, 'B', false);
+    annot.addPointObstacle(C.x, C.y, 7.5, 'C', false);
     drawDragHandle(ctx, D, activeCol, pal, activeHandle === 'D', pulse);
     pushHandle('D', D, 'free', 26);
 
-    drawVertexLabel(ctx, A, cx, cy, 'A', 20, pal.ink, pal);
-    drawVertexLabel(ctx, B, cx, cy, 'B', 20, pal.ink, pal);
-    drawVertexLabel(ctx, C, cx, cy, 'C', 20, pal.ink, pal);
-    drawVertexLabel(ctx, { x: D.x + 18, y: D.y - 16 }, D.x, D.y, 'D', 2, activeCol, pal, 14.5);
+    addRadVert('A', A, 'A', pal.ink, null);
+    addRadVert('B', B, 'B', pal.ink, null);
+    addRadVert('C', C, 'C', pal.ink, null);
+    const dDir = normVec(D.x - O.x, D.y - O.y, 0.7, -0.7);
+    const dLbl = annot.radialLabelPos(D, dDir, 0, 'D', isCompact ? 12.5 : 14.5, 11, true);
+    annot.addVertexLabel({
+      id: 'D',
+      x: dLbl.x,
+      y: dLbl.y,
+      text: 'D',
+      col: activeCol,
+      pal,
+      fs: isCompact ? 12.5 : 14.5,
+      ownHandle: 'D',
+      candidates: [
+        { x: D.x + 22, y: D.y },
+        { x: D.x - 22, y: D.y },
+        { x: D.x + 20, y: D.y + 18 },
+        { x: D.x - 20, y: D.y + 18 },
+      ],
+    });
   } else if (sub === 'rad') {
     /* ------------ STATION 4a: Tangent ⊥ Radius ------------ */
     const P = toScreen(computed.P);
     const T1 = toScreen(computed.T1);
     const T2 = toScreen(computed.T2);
     const col = pal.violet;
+    const T1_d = clipRayToRect(P, T1, safeRect, 24);
+    const T2_d = clipRayToRect(P, T2, safeRect, 24);
+    const uOP = normVec(P.x - O.x, P.y - O.y, 1, 0);
+    const uTan = normVec(T2.x - P.x, T2.y - P.y, 0, -1);
 
-    drawLine(ctx, T1, T2, col, 3.0, [], pal.isLight ? 0 : 7);
+    drawLine(ctx, T1_d, T2_d, col, 3.0, [], pal.isLight ? 0 : 7);
     drawLine(ctx, O, P, pal.gold, 2.8);
-    drawRightAngle(ctx, P, O, T2, 15, col, 2.3);
-    const lblP = bisectPoint(P, O, T2, 34);
-    drawPill(ctx, lblP.x, lblP.y, '90°', pal.ink, pal.pillBg, col, 13);
+    drawRightAngle(ctx, P, O, T2, isCompact ? 11 : 15, col, 2.3);
+    const d90 = clamp(R * 0.20, 22, 34);
+    const lblP = bisectPoint(P, O, T2, d90);
+    annot.addPill({
+      id: 'rad-90',
+      x: lblP.x,
+      y: lblP.y,
+      text: '90°',
+      fg: pal.ink,
+      bg: pal.pillBg,
+      bd: col,
+      fs: isCompact ? 10.5 : 13,
+      padX: isCompact ? 4.5 : 7,
+      padY: isCompact ? 2 : 3.5,
+      anchorPt: P,
+      leaderCol: hexAlpha(col, '77'),
+      candidates: [
+        bisectPoint(P, O, T2, d90 + 14),
+        bisectPoint(P, O, T1, d90),
+      ],
+    });
 
     drawDragHandle(ctx, P, col, pal, activeHandle === 'P', pulse);
     pushHandle('P', P, 'circle');
-    drawVertexLabel(ctx, { x: O.x - 16, y: O.y + 12 }, O.x, O.y, 'O', 2, pal.gold, pal, 13);
-    drawVertexLabel(ctx, P, cx, cy, 'P', 24, col, pal);
-    drawVertexLabel(ctx, { x: T2.x, y: T2.y }, P.x, P.y, 'T', 16, col, pal, 13);
+    const oLbl = annot.radialLabelPos(O, { x: -uOP.x, y: -uOP.y }, 0, 'O', isCompact ? 11 : 13, 9, true);
+    annot.addVertexLabel({
+      id: 'O',
+      x: oLbl.x,
+      y: oLbl.y,
+      text: 'O',
+      col: pal.gold,
+      pal,
+      fs: isCompact ? 11 : 13,
+      candidates: [
+        { x: O.x - uOP.y * 16, y: O.y + uOP.x * 16 },
+        { x: O.x + uOP.y * 16, y: O.y - uOP.x * 16 },
+      ],
+    });
+    addRadVert('P', P, 'P', col, 'P');
+    const tLbl = annot.radialLabelPos(T2_d, uTan, 0, 'T', isCompact ? 11 : 13, 8, true);
+    annot.addVertexLabel({
+      id: 'T',
+      x: tLbl.x,
+      y: tLbl.y,
+      text: 'T',
+      col,
+      pal,
+      fs: isCompact ? 11 : 13,
+      candidates: [
+        { x: T2_d.x + uOP.x * 16, y: T2_d.y + uOP.y * 16 },
+        { x: T2_d.x - uOP.x * 16, y: T2_d.y - uOP.y * 16 },
+      ],
+    });
   } else if (sub === 'kite') {
     /* ------------ STATION 4b: Tangent Kite KA = KB ------------ */
     const A = toScreen(computed.A);
     const B = toScreen(computed.B);
     const K = toScreen(computed.K);
     const col = pal.teal;
+    const okPx = Math.hypot(K.x - O.x, K.y - O.y);
+    const uOK = normVec(K.x - O.x, K.y - O.y, 1, 0);
+    const perpOK = { x: -uOK.y, y: uOK.x };
 
     const sO = shortArcCCW(screenAngleDeg(O, B), screenAngleDeg(O, A));
-    drawSectorScreen(ctx, O, 32, sO.start, sO.sweep, hexAlpha(pal.gold, '2d'), pal.gold, 2.0);
+    drawSectorScreen(ctx, O, isCompact ? 19 : 32, sO.start, sO.sweep, hexAlpha(pal.gold, '2d'), pal.gold, 2.0);
     const sK = shortArcCCW(screenAngleDeg(K, A), screenAngleDeg(K, B));
-    drawSectorScreen(ctx, K, 36, sK.start, sK.sweep, hexAlpha(col, '32'), col, 2.1);
+    drawSectorScreen(ctx, K, isCompact ? 21 : 36, sK.start, sK.sweep, hexAlpha(col, '32'), col, 2.1);
 
     drawLine(ctx, O, K, hexAlpha(pal.dim, '55'), 1.3, [4, 5]);
     drawLine(ctx, O, A, pal.gold, 2.2, [6, 4]);
@@ -1002,27 +2030,152 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
     drawLine(ctx, A, K, col, 2.9, [], pal.isLight ? 0 : 7);
     drawLine(ctx, B, K, col, 2.9, [], pal.isLight ? 0 : 7);
 
-    drawRightAngle(ctx, A, O, K, 12, col, 2.1);
-    drawRightAngle(ctx, B, O, K, 12, col, 2.1);
-    drawTicks(ctx, A, K, 2, 13, pal.ink, 2.2);
-    drawTicks(ctx, B, K, 2, 13, pal.ink, 2.2);
+    drawRightAngle(ctx, A, O, K, isCompact ? 9 : 12, col, 2.1);
+    drawRightAngle(ctx, B, O, K, isCompact ? 9 : 12, col, 2.1);
+    drawTicks(ctx, A, K, 2, isCompact ? 10 : 13, pal.ink, 2.2);
+    drawTicks(ctx, B, K, 2, isCompact ? 10 : 13, pal.ink, 2.2);
 
-    const pO = bisectPoint(O, A, B, 49);
-    const pK = bisectPoint(K, A, B, 53);
-    drawPill(ctx, pO.x, pO.y, formatAngle(computed.angleAOB), pal.ink, pal.pillBg, pal.gold, 12.8);
-    drawPill(ctx, pK.x, pK.y, formatAngle(computed.angleAKB), pal.ink, pal.pillBg, col, 12.8);
-    drawPill(ctx, (A.x + K.x) / 2 + 12, (A.y + K.y) / 2 - 22, `KA=${formatNum(computed.lenKA)}`, col, pal.pillBg, col, 11);
-    drawPill(ctx, (B.x + K.x) / 2 + 12, (B.y + K.y) / 2 + 22, `KB=${formatNum(computed.lenKB)}`, col, pal.pillBg, col, 11);
+    const kAngFs = isCompact ? 9.5 : isNarrow ? 11 : 12.8;
+    const kLenFs = isCompact ? 9.2 : 11;
+    const kPadX = isCompact ? 4.5 : 6.5;
+    const kPadY = isCompact ? 2 : 3;
+    const dO = clamp(Math.min(R * 0.27, okPx * 0.26), 18, 46);
+    const dK = clamp(Math.min(R * 0.29, okPx * 0.26), 20, 50);
+    const pO = bisectPoint(O, A, B, dO);
+    const pK = bisectPoint(K, A, B, dK);
+    const tightOK = okPx < 130;
+
+    annot.addPill({
+      id: 'kite-o',
+      x: tightOK ? pO.x - perpOK.x * 16 : pO.x,
+      y: tightOK ? pO.y - perpOK.y * 16 : pO.y,
+      text: formatAngle(computed.angleAOB),
+      fg: pal.ink,
+      bg: pal.pillBg,
+      bd: pal.gold,
+      fs: kAngFs,
+      padX: kPadX,
+      padY: kPadY,
+      anchorPt: O,
+      leaderCol: hexAlpha(pal.gold, '88'),
+      leaderThreshold: dO + 10,
+      candidates: [
+        { x: O.x - uOK.x * 32, y: O.y - uOK.y * 32 },
+        { x: pO.x - perpOK.x * 26, y: pO.y - perpOK.y * 26 },
+        { x: pO.x + perpOK.x * 26, y: pO.y + perpOK.y * 26 },
+      ],
+    });
+    annot.addPill({
+      id: 'kite-k',
+      x: tightOK ? pK.x + perpOK.x * 16 : pK.x,
+      y: tightOK ? pK.y + perpOK.y * 16 : pK.y,
+      text: formatAngle(computed.angleAKB),
+      fg: pal.ink,
+      bg: pal.pillBg,
+      bd: col,
+      fs: kAngFs,
+      padX: kPadX,
+      padY: kPadY,
+      anchorPt: K,
+      leaderCol: hexAlpha(col, '88'),
+      leaderThreshold: dK + 10,
+      candidates: [
+        { x: K.x + uOK.x * 34, y: K.y + uOK.y * 34 },
+        { x: pK.x + perpOK.x * 26, y: pK.y + perpOK.y * 26 },
+        { x: pK.x - perpOK.x * 26, y: pK.y - perpOK.y * 26 },
+      ],
+    });
+
+    const kaTxt = `KA=${formatNum(computed.lenKA)}`;
+    const kbTxt = `KB=${formatNum(computed.lenKB)}`;
+    const kaSz = measurePillSize(ctx, kaTxt, kLenFs, kPadX, kPadY);
+    const kbSz = measurePillSize(ctx, kbTxt, kLenFs, kPadX, kPadY);
+    const midAK = { x: (A.x + K.x) / 2, y: (A.y + K.y) / 2 };
+    const midBK = { x: (B.x + K.x) / 2, y: (B.y + K.y) / 2 };
+    const uAK = normVec(K.x - A.x, K.y - A.y, 1, 0);
+    let nAK = { x: -uAK.y, y: uAK.x };
+    if (nAK.x * (A.x - O.x) + nAK.y * (A.y - O.y) < 0) nAK = { x: -nAK.x, y: -nAK.y };
+    const uBK = normVec(K.x - B.x, K.y - B.y, 1, 0);
+    let nBK = { x: -uBK.y, y: uBK.x };
+    if (nBK.x * (B.x - O.x) + nBK.y * (B.y - O.y) < 0) nBK = { x: -nBK.x, y: -nBK.y };
+    const offAK = (isCompact ? 9 : 13) + Math.abs(nAK.x) * (kaSz.w / 2) + Math.abs(nAK.y) * (kaSz.h / 2);
+    const offBK = (isCompact ? 9 : 13) + Math.abs(nBK.x) * (kbSz.w / 2) + Math.abs(nBK.y) * (kbSz.h / 2);
+
+    annot.addPill({
+      id: 'kite-ka',
+      x: midAK.x + nAK.x * offAK,
+      y: midAK.y + nAK.y * offAK,
+      text: kaTxt,
+      fg: col,
+      bg: pal.pillBg,
+      bd: col,
+      fs: kLenFs,
+      padX: kPadX,
+      padY: kPadY,
+      anchorPt: midAK,
+      leaderCol: hexAlpha(col, '77'),
+      candidates: [
+        { x: midAK.x + nAK.x * (offAK + 14), y: midAK.y + nAK.y * (offAK + 14) },
+        { x: midAK.x + nAK.x * offAK + uAK.x * 18, y: midAK.y + nAK.y * offAK + uAK.y * 18 },
+      ],
+    });
+    annot.addPill({
+      id: 'kite-kb',
+      x: midBK.x + nBK.x * offBK,
+      y: midBK.y + nBK.y * offBK,
+      text: kbTxt,
+      fg: col,
+      bg: pal.pillBg,
+      bd: col,
+      fs: kLenFs,
+      padX: kPadX,
+      padY: kPadY,
+      anchorPt: midBK,
+      leaderCol: hexAlpha(col, '77'),
+      candidates: [
+        { x: midBK.x + nBK.x * (offBK + 14), y: midBK.y + nBK.y * (offBK + 14) },
+        { x: midBK.x + nBK.x * offBK + uBK.x * 18, y: midBK.y + nBK.y * offBK + uBK.y * 18 },
+      ],
+    });
 
     drawDot(ctx, A, 5, col, pal.bg, 1.4);
     drawDot(ctx, B, 5, col, pal.bg, 1.4);
+    annot.addPointObstacle(A.x, A.y, 7, 'A', false);
+    annot.addPointObstacle(B.x, B.y, 7, 'B', false);
     drawDragHandle(ctx, K, col, pal, activeHandle === 'K', pulse);
     pushHandle('K', K, 'free', 26);
 
-    drawVertexLabel(ctx, { x: O.x - 16, y: O.y }, O.x, O.y, 'O', 2, pal.gold, pal, 13);
-    drawVertexLabel(ctx, A, cx, cy, 'A', 20, pal.ink, pal);
-    drawVertexLabel(ctx, B, cx, cy, 'B', 20, pal.ink, pal);
-    drawVertexLabel(ctx, { x: K.x + 18, y: K.y - 14 }, K.x, K.y, 'K', 2, col, pal, 14.5);
+    const oLbl = annot.radialLabelPos(O, { x: -uOK.x, y: -uOK.y }, 0, 'O', isCompact ? 11 : 13, 9, true);
+    annot.addVertexLabel({
+      id: 'O',
+      x: oLbl.x,
+      y: oLbl.y,
+      text: 'O',
+      col: pal.gold,
+      pal,
+      fs: isCompact ? 11 : 13,
+      candidates: [
+        { x: O.x + perpOK.x * 18, y: O.y + perpOK.y * 18 },
+        { x: O.x - perpOK.x * 18, y: O.y - perpOK.y * 18 },
+      ],
+    });
+    addRadVert('A', A, 'A', pal.ink, null);
+    addRadVert('B', B, 'B', pal.ink, null);
+    const kLbl = annot.radialLabelPos(K, uOK, 0, 'K', isCompact ? 12.5 : 14.5, 12, true);
+    annot.addVertexLabel({
+      id: 'K',
+      x: kLbl.x,
+      y: kLbl.y,
+      text: 'K',
+      col,
+      pal,
+      fs: isCompact ? 12.5 : 14.5,
+      ownHandle: 'K',
+      candidates: [
+        { x: K.x + perpOK.x * 22, y: K.y + perpOK.y * 22 },
+        { x: K.x - perpOK.x * 22, y: K.y - perpOK.y * 22 },
+      ],
+    });
   } else if (sub === 'alt') {
     /* ------------ STATION 4c: Alternate Segment + Limit Proof ------------ */
     const P = toScreen(computed.P);
@@ -1037,31 +2190,108 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
     const hlCol = pal.coral;
     const gold = pal.gold;
     const isLimitMode = !computed.isAtLimit;
+    const dTan = clamp(R * 0.30, 24, 58);
+    const dAlt = clamp(R * 0.28, 24, 52);
+    const pillFs = isCompact ? 9.8 : isNarrow ? 11.5 : 13.5;
 
-    // Base tangent always shown softly when limitT < 1
     drawLine(ctx, T_L, T_R, isLimitMode ? hexAlpha(gold, '55') : gold, isLimitMode ? 2.0 : 3.0, isLimitMode ? [6, 4] : [], !isLimitMode && !pal.isLight ? 6 : 0);
 
     if (isLimitMode) {
-      // Secant SPE gliding toward tangent + cyclic quad SPQR
-      drawLine(ctx, S_back, E, pal.cyan, 2.7, [], pal.isLight ? 0 : 6);
+      const E_d = clipRayToRect(P, E, safeRect, 28);
+      const S_back_d = clipRayToRect(P, S_back, { left: 10, top: topPad + 6, right: w - 10, bottom: safeRect.bottom }, 28);
+      drawLine(ctx, S_back_d, E_d, pal.cyan, 2.7, [], pal.isLight ? 0 : 6);
       drawLine(ctx, S, Rpt, pal.cyan, 2.1, [5, 4]);
       drawLine(ctx, P, Q, gold, 3.0);
       drawLine(ctx, Rpt, Q, pal.creamLine, 2.2);
       drawLine(ctx, P, Rpt, hexAlpha(pal.creamLine, '66'), 1.6, [4, 4]);
 
       const scExt = shortArcCCW(screenAngleDeg(P, E), screenAngleDeg(P, Q));
-      drawSectorScreen(ctx, P, 40, scExt.start, scExt.sweep, hexAlpha(pal.cyan, '34'), pal.cyan, 2.2);
+      drawSectorScreen(ctx, P, isCompact ? 22 : 40, scExt.start, scExt.sweep, hexAlpha(pal.cyan, '34'), pal.cyan, 2.2);
       const scOpp = shortArcCCW(screenAngleDeg(Rpt, S), screenAngleDeg(Rpt, Q));
-      drawSectorScreen(ctx, Rpt, 38, scOpp.start, scOpp.sweep, hexAlpha(pal.cyan, '34'), pal.cyan, 2.2);
+      drawSectorScreen(ctx, Rpt, isCompact ? 21 : 38, scOpp.start, scOpp.sweep, hexAlpha(pal.cyan, '34'), pal.cyan, 2.2);
 
-      const pExt = bisectPoint(P, E, Q, 66);
-      const pOpp = bisectPoint(Rpt, S, Q, 56);
-      drawPill(ctx, pExt.x, pExt.y, formatAngle(computed.secantExtDeg), pal.ink, pal.pillBg, pal.cyan, 13);
-      drawPill(ctx, pOpp.x, pOpp.y, formatAngle(computed.oppCyclicDeg), pal.ink, pal.pillBg, pal.cyan, 13);
+      const pExt = bisectPoint(P, E, Q, dTan);
+      const pOpp = bisectPoint(Rpt, S, Q, dAlt);
+      annot.addPill({
+        id: 'alt-ext',
+        x: pExt.x,
+        y: pExt.y,
+        text: formatAngle(computed.secantExtDeg),
+        fg: pal.ink,
+        bg: pal.pillBg,
+        bd: pal.cyan,
+        fs: pillFs,
+        padX: isCompact ? 4.5 : 7,
+        padY: isCompact ? 2 : 3.5,
+        anchorPt: P,
+        leaderCol: hexAlpha(pal.cyan, '77'),
+        leaderThreshold: dTan + 14,
+        candidates: [
+          bisectPoint(P, E, Q, dTan + 18),
+          bisectPoint(P, E, Q, Math.max(20, dTan - 12)),
+        ],
+      });
+      annot.addPill({
+        id: 'alt-opp',
+        x: pOpp.x,
+        y: pOpp.y,
+        text: formatAngle(computed.oppCyclicDeg),
+        fg: pal.ink,
+        bg: pal.pillBg,
+        bd: pal.cyan,
+        fs: pillFs,
+        padX: isCompact ? 4.5 : 7,
+        padY: isCompact ? 2 : 3.5,
+        anchorPt: Rpt,
+        leaderCol: hexAlpha(pal.cyan, '77'),
+        leaderThreshold: dAlt + 14,
+        candidates: [
+          bisectPoint(Rpt, S, Q, dAlt + 18),
+          bisectPoint(Rpt, S, Q, Math.max(20, dAlt - 12)),
+        ],
+      });
 
       drawDot(ctx, S, 6.2, pal.cyan, pal.handleBg, 2.0, pal.isLight ? 0 : 9);
-      drawVertexLabel(ctx, S, cx, cy, 'S → P', 24, pal.cyan, pal, 11.5);
-      drawVertexLabel(ctx, E, P.x, P.y, 'E', 14, pal.cyan, pal, 12.5);
+      annot.addPointObstacle(S.x, S.y, 8, 'S', false);
+      const spClose = Math.hypot(S.x - P.x, S.y - P.y) < 58;
+      const sTxt = 'S → P';
+      const sFs = isCompact ? 10.2 : 11.5;
+      const sDir = spClose ? normVec(S.x - P.x - 28, -14, -1, -0.5) : normVec(S.x - cx, S.y - cy, -1, 0);
+      const sLbl = annot.radialLabelPos(S, sDir, 0, sTxt, sFs, spClose ? 16 : 11, true);
+      annot.addVertexLabel({
+        id: 'S',
+        x: sLbl.x,
+        y: sLbl.y,
+        text: sTxt,
+        col: pal.cyan,
+        pal,
+        fs: sFs,
+        anchorPt: S,
+        leaderCol: hexAlpha(pal.cyan, '99'),
+        forceLeader: spClose,
+        leaderThreshold: 22,
+        candidates: [
+          { x: S.x - 36, y: S.y - 24 },
+          { x: S.x + 36, y: S.y - 24 },
+          { x: S.x - 42, y: S.y + 4 },
+        ],
+      });
+
+      const uPE = normVec(E_d.x - P.x, E_d.y - P.y, 1, 0);
+      const eLbl = annot.radialLabelPos(E_d, uPE, 0, 'E', isCompact ? 11 : 12.5, 8, true);
+      annot.addVertexLabel({
+        id: 'E',
+        x: eLbl.x,
+        y: eLbl.y,
+        text: 'E',
+        col: pal.cyan,
+        pal,
+        fs: isCompact ? 11 : 12.5,
+        candidates: [
+          { x: E_d.x, y: E_d.y - 16 },
+          { x: E_d.x - uPE.y * 16, y: E_d.y + uPE.x * 16 },
+        ],
+      });
 
       topBanner = {
         text: lang === 'en'
@@ -1073,7 +2303,6 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
         font: 11.4,
       };
     } else {
-      // Orientation-adaptive Alternate Segment Theorem (Chord PQ vs ∠R, or Chord PR vs ∠Q)
       const isRight = computed.side === 'right';
       const tanIsRight = computed.activeTanSide === 'right';
       const chordEnd = isRight ? Q : Rpt;
@@ -1082,18 +2311,17 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
       const adjVert = isRight ? Q : Rpt;
 
       const sTan = shortArcCCW(screenAngleDeg(P, tanRay), screenAngleDeg(P, chordEnd));
-      drawSectorScreen(ctx, P, 44, sTan.start, sTan.sweep, hexAlpha(hlCol, '38'), hlCol, 2.3);
+      drawSectorScreen(ctx, P, isCompact ? 23 : 44, sTan.start, sTan.sweep, hexAlpha(hlCol, '38'), hlCol, 2.3);
       const sAlt = shortArcCCW(screenAngleDeg(oppVert, P), screenAngleDeg(oppVert, chordEnd));
-      drawSectorScreen(ctx, oppVert, 40, sAlt.start, sAlt.sweep, hexAlpha(hlCol, '38'), hlCol, 2.3);
+      drawSectorScreen(ctx, oppVert, isCompact ? 22 : 40, sAlt.start, sAlt.sweep, hexAlpha(hlCol, '38'), hlCol, 2.3);
 
       drawLine(ctx, P, adjVert, pal.creamLine, 2.1);
       drawLine(ctx, Rpt, Q, pal.creamLine, 2.1);
       drawLine(ctx, P, oppVert, pal.creamLine, 2.1);
       drawLine(ctx, P, chordEnd, gold, 3.4, [], pal.isLight ? 0 : 8);
 
-      // Curved dashed jump arrow across chord toward alternate angle
-      const startPt = bisectPoint(P, tanRay, chordEnd, 36);
-      const endPt = bisectPoint(oppVert, P, chordEnd, 42);
+      const startPt = bisectPoint(P, tanRay, chordEnd, isCompact ? 20 : 36);
+      const endPt = bisectPoint(oppVert, P, chordEnd, isCompact ? 22 : 42);
       const midX = (startPt.x + endPt.x) * 0.5 + (tanIsRight ? 18 : -18);
       const midY = (startPt.y + endPt.y) * 0.5 + 8;
       ctx.save();
@@ -1109,28 +2337,100 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
       drawArrowHead(ctx, endPt, dir, 8, hlCol);
       ctx.restore();
 
-      const pTan = bisectPoint(P, tanRay, chordEnd, 63);
-      const pAlt = bisectPoint(oppVert, P, chordEnd, 58);
-      drawPill(ctx, pTan.x, pTan.y, formatAngle(computed.tanChordDeg), pal.ink, pal.pillBg, hlCol, 13.5);
-      drawPill(ctx, pAlt.x, pAlt.y, formatAngle(computed.altInscribedDeg), pal.ink, pal.pillBg, hlCol, 13.5);
+      const pTan = bisectPoint(P, tanRay, chordEnd, dTan);
+      const pAlt = bisectPoint(oppVert, P, chordEnd, dAlt);
+      const uPT = normVec(tanRay.x - P.x, tanRay.y - P.y, tanIsRight ? 1 : -1, 0);
+      annot.addPill({
+        id: 'alt-tan',
+        x: pTan.x,
+        y: pTan.y,
+        text: formatAngle(computed.tanChordDeg),
+        fg: pal.ink,
+        bg: pal.pillBg,
+        bd: hlCol,
+        fs: pillFs,
+        padX: isCompact ? 4.5 : 7,
+        padY: isCompact ? 2 : 3.5,
+        anchorPt: P,
+        leaderCol: hexAlpha(hlCol, '88'),
+        leaderThreshold: dTan + 10,
+        candidates: [
+          { x: pTan.x + uPT.x * 26, y: pTan.y - 24 },
+          { x: P.x + uPT.x * 46, y: P.y + 18 },
+          bisectPoint(P, tanRay, chordEnd, Math.max(20, dTan - 16)),
+          { x: P.x + uPT.x * 36, y: P.y - 34 },
+        ],
+      });
+      annot.addPill({
+        id: 'alt-inscr',
+        x: pAlt.x,
+        y: pAlt.y,
+        text: formatAngle(computed.altInscribedDeg),
+        fg: pal.ink,
+        bg: pal.pillBg,
+        bd: hlCol,
+        fs: pillFs,
+        padX: isCompact ? 4.5 : 7,
+        padY: isCompact ? 2 : 3.5,
+        anchorPt: oppVert,
+        leaderCol: hexAlpha(hlCol, '77'),
+        leaderThreshold: dAlt + 14,
+        candidates: [
+          bisectPoint(oppVert, P, chordEnd, dAlt + 18),
+          bisectPoint(oppVert, P, chordEnd, Math.max(20, dAlt - 14)),
+        ],
+      });
     }
 
     drawDot(ctx, P, 5.5, gold, pal.bg, 1.5);
+    annot.addPointObstacle(P.x, P.y, 7.5, 'P', false);
     drawDragHandle(ctx, Q, pal.gold, pal, activeHandle === 'Q', pulse);
     drawDragHandle(ctx, Rpt, hlCol, pal, activeHandle === 'R', pulse);
     pushHandle('Q', Q, 'circle');
     pushHandle('R', Rpt, 'circle');
 
-    drawVertexLabel(ctx, { x: P.x, y: P.y + 21 }, P.x, P.y, lang === 'en' ? 'P (touch)' : 'P (切點)', 2, gold, pal, 12);
-    drawVertexLabel(ctx, Q, cx, cy, 'Q', 20, pal.ink, pal);
-    drawVertexLabel(ctx, Rpt, cx, cy, 'R', 20, pal.ink, pal);
+    const pTxt = lang === 'en' ? 'P (touch)' : 'P (切點)';
+    const pFs = isShort ? 10.2 : 12;
+    const pLbl = annot.radialLabelPos(P, { x: 0, y: 1 }, 0, pTxt, pFs, isShort ? 8.5 : 11, true);
+    annot.addVertexLabel({
+      id: 'P',
+      x: pLbl.x,
+      y: pLbl.y,
+      text: pTxt,
+      col: gold,
+      pal,
+      fs: pFs,
+      candidates: [
+        { x: P.x, y: P.y - 20 },
+        { x: P.x - 42, y: P.y + 12 },
+        { x: P.x + 42, y: P.y + 12 },
+      ],
+    });
+    addRadVert('Q', Q, 'Q', pal.ink, 'Q');
+    addRadVert('R', Rpt, 'R', pal.ink, 'R');
   }
 
-  // Draw top banner last so vertices/labels can never obscure or collide with it
-  if (topBanner) {
-    const bx = isNarrow ? w * 0.5 : cx;
-    const by = isNarrow ? 56 : 26;
-    drawPill(ctx, bx, by, topBanner.text, topBanner.ink, topBanner.bg, topBanner.bd, isNarrow ? Math.min(10.5, topBanner.font) : topBanner.font);
+  // Reserve top banner obstacle BEFORE resolving annotations so nothing ever touches it
+  const bannerLayout = computeTopBannerLayout(ctx, topBanner, w, cx, isNarrow, isShort, domObstacles);
+  if (bannerLayout) annot.addObstacleRect(bannerLayout.rect);
+
+  // Resolve and draw all vertex labels + pills cleanly above handles
+  annot.resolveAndDraw();
+
+  // Draw top banner last
+  if (bannerLayout) {
+    drawPill(
+      ctx,
+      bannerLayout.x,
+      bannerLayout.y,
+      bannerLayout.text,
+      bannerLayout.ink,
+      bannerLayout.bg,
+      bannerLayout.bd,
+      bannerLayout.fs,
+      bannerLayout.padX,
+      bannerLayout.padY
+    );
   }
 
   return { sx, sy, cx, cy, R, width: w, height: h, handles };

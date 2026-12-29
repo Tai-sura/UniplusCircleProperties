@@ -681,6 +681,194 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
             errors.append(f"{browser_name}: deep link allowlist check failed: {dl}")
 
         ctx.close()
+
+        # 6. Zero-Overlap & Safe-Zone Regression Audit across all 11 sub-modes (Desktop, Mobile, Landscape)
+        overlap_hook = """
+        (() => {
+          window.__canvasLabels = [];
+          const origFillText = CanvasRenderingContext2D.prototype.fillText;
+          const origFillRect = CanvasRenderingContext2D.prototype.fillRect;
+          CanvasRenderingContext2D.prototype.fillRect = function(x, y, w, h) {
+            if (this.canvas && this.canvas.id === 'main-canvas' && x === 0 && y === 0 && w >= 200 && h >= 200) {
+              window.__canvasLabels = [];
+            }
+            return origFillRect.apply(this, arguments);
+          };
+          CanvasRenderingContext2D.prototype.fillText = function(text, x, y) {
+            if (this.canvas && this.canvas.id === 'main-canvas') {
+              const m = this.measureText(String(text));
+              const fsMatch = /(\\d+(?:\\.\\d+)?)px/.exec(this.font || '');
+              const fs = fsMatch ? parseFloat(fsMatch[1]) : 13;
+              const isPill = this.font.includes('monospace') || this.font.includes('800');
+              const padX = isPill ? (fs <= 10.6 ? 4.5 : 6.5) : 2;
+              const padY = isPill ? (fs <= 10.6 ? 2.0 : 3.0) : 2;
+              const w = m.width + padX * 2;
+              const h = fs + padY * 2;
+              let left = x - w / 2;
+              if (this.textAlign === 'left' || this.textAlign === 'start') left = x - padX;
+              else if (this.textAlign === 'right' || this.textAlign === 'end') left = x - m.width - padX;
+              let top = y - h / 2;
+              if (this.textBaseline === 'top') top = y - padY;
+              else if (this.textBaseline === 'bottom') top = y - h + padY;
+              window.__canvasLabels.push({
+                text: String(text),
+                kind: isPill ? 'pill' : 'label',
+                x, y, left, top, right: left + w, bottom: top + h, w, h, fs
+              });
+            }
+            return origFillText.apply(this, arguments);
+          };
+        })();
+        """
+        sub_to_st = {
+            "perp": 0, "equal": 0,
+            "centre": 1, "semi": 1, "same": 1,
+            "opp": 2, "ext": 2, "concyclic": 2,
+            "rad": 3, "kite": 3, "alt": 3,
+        }
+        desktop_cases = [
+            ("perp_default", "perp", {}),
+            ("perp_top", "perp", {"chordA": 60, "chordB": 120}),
+            ("perp_vert", "perp", {"chordA": 310, "chordB": 50}),
+            ("perp_diam", "perp", {"chordA": 180, "chordB": 0}),
+            ("perp_off_near_a", "perp", {"offCentre": True, "chordA": 210, "chordB": 330, "refX": -3.0, "refY": -1.5}),
+            ("perp_off_ext_top", "perp", {"offCentre": True, "chordA": 0, "chordB": 30, "refX": 0, "refY": 2.0}),
+            ("equal_default", "equal", {}),
+            ("equal_close", "equal", {"chordA": 120, "chordB": 210, "chordC": 125}),
+            ("equal_diam", "equal", {"lockEqual": False, "chordA": 0, "chordB": 175, "chordC": 90, "spanDeg": 180}),
+            ("centre_default", "centre", {}),
+            ("centre_close_ca", "centre", {"aDeg": 215, "bDeg": 325, "cDeg": 195}),
+            ("semi_default", "semi", {}),
+            ("semi_close_a", "semi", {"diamDeg": 0, "cDeg": 168}),
+            ("semi_vert", "semi", {"diamDeg": 90, "cDeg": 180}),
+            ("same_default", "same", {}),
+            ("same_close_cd", "same", {"aDeg": 215, "bDeg": 325, "cDeg": 95, "dDeg": 75}),
+            ("opp_default", "opp", {"trapOABC": False}),
+            ("opp_oabc", "opp", {"trapOABC": True}),
+            ("ext_default", "ext", {}),
+            ("ext_user_repro", "ext", {"aDeg": 213, "bDeg": 325, "cDeg": 45, "dDeg": 67}),
+            ("ext_bottom_e", "ext", {"aDeg": 45, "bDeg": 135, "cDeg": 250, "dDeg": 330}),
+            ("concyclic_default", "concyclic", {}),
+            ("concyclic_far_top", "concyclic", {"dx": 0.0, "dy": 7.5}),
+            ("rad_default", "rad", {}),
+            ("rad_q3", "rad", {"pDeg": 220}),
+            ("kite_default", "kite", {}),
+            ("kite_close", "kite", {"kx": 5.8, "ky": 0.2}),
+            ("kite_left", "kite", {"kx": -7.5, "ky": 2.0}),
+            ("kite_top", "kite", {"kx": 0.0, "ky": 8.0}),
+            ("kite_bottom", "kite", {"kx": 0.0, "ky": -8.0}),
+            ("alt_default", "alt", {"limitT": 1, "side": "right"}),
+            ("alt_low_q", "alt", {"limitT": 1, "side": "right", "qDeg": 295, "rDeg": 130}),
+            ("alt_limit_035", "alt", {"limitT": 0.35, "side": "right"}),
+            ("alt_limit_092", "alt", {"limitT": 0.92, "side": "right"}),
+        ]
+        mobile_cases = [
+            ("perp_default", "perp", {}),
+            ("equal_default", "equal", {}),
+            ("centre_default", "centre", {}),
+            ("semi_default", "semi", {}),
+            ("same_default", "same", {}),
+            ("same_close_cd", "same", {"aDeg": 215, "bDeg": 325, "cDeg": 95, "dDeg": 75}),
+            ("opp_default", "opp", {"trapOABC": False}),
+            ("opp_oabc", "opp", {"trapOABC": True}),
+            ("ext_default", "ext", {}),
+            ("ext_close_cd", "ext", {"aDeg": 215, "bDeg": 325, "cDeg": 45, "dDeg": 65}),
+            ("concyclic_default", "concyclic", {}),
+            ("rad_default", "rad", {}),
+            ("kite_default", "kite", {}),
+            ("kite_close", "kite", {"kx": 5.8, "ky": 0.2}),
+            ("alt_default", "alt", {"limitT": 1, "side": "right"}),
+            ("alt_limit_035", "alt", {"limitT": 0.35, "side": "right"}),
+        ]
+        landscape_cases = [(f"{s}_default", s, {}) for s in sub_to_st.keys()]
+        shot_map = {
+            ("desktop", "ext_user_repro"): "desktop_ext_user_repro.png",
+            ("mobile", "perp_default"): "mobile_perp_default.png",
+            ("mobile", "opp_oabc"): "mobile_oabc_default.png",
+            ("landscape", "kite_default"): "landscape_kite_default.png",
+            ("landscape", "alt_default"): "landscape_alt_default.png",
+            ("desktop", "kite_top"): "desktop_kite_top.png",
+            ("desktop", "kite_left"): "desktop_kite_left.png",
+            ("desktop", "alt_limit_092"): "desktop_alt_limit_092.png",
+            ("desktop", "equal_diam"): "desktop_equal_diameter.png",
+            ("desktop", "perp_vert"): "desktop_perp_vert.png",
+        }
+
+        def check_ov(a, b):
+            ox = min(a["right"], b["right"]) - max(a["left"], b["left"])
+            oy = min(a["bottom"], b["bottom"]) - max(a["top"], b["top"])
+            return ox * oy if (ox > 0 and oy > 0) else 0.0
+
+        for vp_name, vp_sz, cases in [
+            ("desktop", {"width": 1440, "height": 900}, desktop_cases),
+            ("mobile", {"width": 390, "height": 844}, mobile_cases),
+            ("landscape", {"width": 844, "height": 390}, landscape_cases),
+        ]:
+            octx = browser.new_context(viewport=vp_sz, device_scale_factor=2)
+            octx.add_init_script(overlap_hook)
+            opage = octx.new_page()
+            opage.goto(f"{base_url}/?theme=light", wait_until="domcontentloaded")
+            opage.wait_for_function("() => window.__ready === true", timeout=15000)
+            opage.wait_for_timeout(150)
+
+            for cname, sub, patch in cases:
+                opage.evaluate(
+                    """([st, s, pa]) => {
+                        window.__sim.goTo(st, s);
+                        window.__sim.reset();
+                        if (pa && Object.keys(pa).length) window.__film.setState(pa);
+                    }""",
+                    [sub_to_st[sub], sub, patch],
+                )
+                opage.wait_for_timeout(35)
+                info = opage.evaluate("""() => {
+                    const cv = document.getElementById('main-canvas');
+                    const cr = cv.getBoundingClientRect();
+                    const labels = window.__canvasLabels || [];
+                    const handles = (window.__sim.getMetrics().handles) || [];
+                    const sels = ['#stage-tele', '.hud', '#stage-zoom', '#stage-mascot', '#reason-bar', '.stage-scale'];
+                    const overlays = [];
+                    for (const sel of sels) {
+                        const el = document.querySelector(sel);
+                        if (!el) continue;
+                        const st = getComputedStyle(el);
+                        if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) === 0) continue;
+                        const r = el.getBoundingClientRect();
+                        if (r.width <= 0 || r.height <= 0) continue;
+                        overlays.push({ sel, left: r.left - cr.left, top: r.top - cr.top, right: r.right - cr.left, bottom: r.bottom - cr.top });
+                    }
+                    return { cw: cr.width, ch: cr.height, labels, handles, overlays };
+                }""")
+                labels = info["labels"]
+                handles = info["handles"]
+                overlays = info["overlays"]
+                cw, ch = info["cw"], info["ch"]
+
+                for i in range(len(labels)):
+                    for j in range(i + 1, len(labels)):
+                        area = check_ov(labels[i], labels[j])
+                        if area > 8:
+                            errors.append(f"{browser_name}/overlap[{vp_name}/{cname}]: label '{labels[i]['text']}' vs '{labels[j]['text']}' (area={area:.1f})")
+                for lb in labels:
+                    if lb["w"] > 120 and lb["y"] < 100:
+                        pass
+                    else:
+                        for h in handles:
+                            hb = {"left": h["x"] - 10, "right": h["x"] + 10, "top": h["y"] - 10, "bottom": h["y"] + 10}
+                            area = check_ov(lb, hb)
+                            if area > 12:
+                                errors.append(f"{browser_name}/overlap[{vp_name}/{cname}]: '{lb['text']}' vs handle:{h['id']} (area={area:.1f})")
+                    for ovl in overlays:
+                        area = check_ov(lb, ovl)
+                        if area > 10:
+                            errors.append(f"{browser_name}/overlap[{vp_name}/{cname}]: '{lb['text']}' vs {ovl['sel']} (area={area:.1f})")
+                    if lb["left"] < 2 or lb["right"] > cw - 2 or lb["top"] < 2 or lb["bottom"] > ch - 2:
+                        errors.append(f"{browser_name}/clip[{vp_name}/{cname}]: '{lb['text']}' out of canvas bounds")
+
+                if shots_dir and browser_name == "chromium" and (vp_name, cname) in shot_map:
+                    opage.locator("#canvas-shell").screenshot(path=str(shots_dir / shot_map[(vp_name, cname)]))
+
+            octx.close()
     finally:
         browser.close()
 

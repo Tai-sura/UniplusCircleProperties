@@ -1043,8 +1043,33 @@ function markExplored() {
   persist();
 }
 
+const STAGE_OBSTACLE_SELECTORS = ['#stage-tele', '.hud', '#stage-zoom', '#stage-mascot', '#reason-bar', '.stage-scale'];
+
+function getStageDomObstacles() {
+  const cr = canvas.getBoundingClientRect();
+  if (cr.width <= 0 || cr.height <= 0) return [];
+  const obs = [];
+  for (const sel of STAGE_OBSTACLE_SELECTORS) {
+    const el = document.querySelector(sel);
+    if (!el) continue;
+    const st = getComputedStyle(el);
+    if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) === 0) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) continue;
+    obs.push({
+      sel,
+      left: r.left - cr.left,
+      top: r.top - cr.top,
+      right: r.right - cr.left,
+      bottom: r.bottom - cr.top,
+    });
+  }
+  return obs;
+}
+
 function drawCanvasOnly() {
   lastComputed = computeCurrent();
+  renderReasonBar(lastComputed);
   const isWide = window.innerWidth >= 860;
   lastLayout = renderMainCanvas(canvas, ctx, state, lastComputed, {
     activeHandle,
@@ -1052,8 +1077,8 @@ function drawCanvasOnly() {
     zoom: state.zoom,
     hasFloatingTele: isWide && !state.theatre,
     hasMascot: isWide && !state.theatre,
+    domObstacles: getStageDomObstacles(),
   });
-  renderReasonBar(lastComputed);
 }
 
 function drawLiveUpdate() {
