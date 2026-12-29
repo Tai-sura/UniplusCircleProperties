@@ -577,6 +577,102 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
         if resize_ov:
             errors.append(f"{browser_name}: overflow after resize to 390x844")
 
+        # 5. Post-Drag Formula & Display Consistency Audit (all extreme/crossed states!)
+        page.set_viewport_size({"width": 1440, "height": 900})
+        page.wait_for_timeout(120)
+        # 5a. User screenshot repro: alt-segment Q dragged past R (188.4° vs 148°)
+        page.evaluate("() => { window.__sim.setLang('zh-HK'); window.__sim.setTheme('light'); window.__sim.goTo(3, 'alt', { pDeg: 270, qDeg: 188.4, rDeg: 148, side: 'right', limitT: 1 }); }")
+        alt_cr = page.evaluate("""() => ({
+            comp: window.__sim.getComputed(),
+            formula: document.getElementById('formula-card').textContent,
+            status: document.getElementById('ui-reason-status').textContent,
+            metrics: document.getElementById('metric-grid').textContent,
+        })""")
+        if alt_cr["comp"]["theoremErrDeg"] > 1e-4 or "∠T_L" not in alt_cr["formula"] or "40.8°" not in alt_cr["formula"] or alt_cr["status"] != "成立":
+            errors.append(f"{browser_name}/math[alt-crossed-qr]: inconsistent formula/status: {alt_cr}")
+        if shots_dir and browser_name == "chromium":
+            page.screenshot(path=str(shots_dir / "desktop_alt_crossed_qr.png"), full_page=False)
+        page.evaluate("() => window.__sim.goTo(3, 'alt', { pDeg: 270, qDeg: 188.4, rDeg: 148, side: 'right', limitT: 0.35 })")
+        alt_lim_cr = page.evaluate("() => window.__sim.getComputed().limitErrDeg")
+        if alt_lim_cr > 1e-4:
+            errors.append(f"{browser_name}/math[alt-crossed-limit]: limitErrDeg={alt_lim_cr}")
+
+        # 5b. Equal chords unlocked span=95 must NOT claim AB = CD
+        page.evaluate("() => { window.__sim.setTheme('dark'); window.__sim.goTo(0, 'equal', { chordA: 205, chordB: 305, chordC: 35, spanDeg: 95, lockEqual: false }); }")
+        eq_chk = page.evaluate("""() => ({
+            comp: window.__sim.getComputed(),
+            formula: document.getElementById('formula-card').textContent,
+        })""")
+        if eq_chk["comp"]["chordsEqual"] or eq_chk["comp"]["equidistant"] or "AB = CD" in eq_chk["formula"] or "CD < AB" not in eq_chk["formula"]:
+            errors.append(f"{browser_name}/math[equal-95]: inconsistent formula: {eq_chk}")
+
+        # 5c. Perp off-centre: 4.31 vs 4.51 must use ≠; refX=0 special case; extension foot
+        page.evaluate("() => window.__sim.goTo(0, 'perp', { chordA: 208, chordB: 332, offCentre: true, refX: -0.1, refY: 0.6 })")
+        pp_near = page.evaluate("""() => ({
+            isBisected: window.__sim.getComputed().isBisected,
+            formula: document.getElementById('formula-card').textContent,
+        })""")
+        if pp_near["isBisected"] or "≠" not in pp_near["formula"]:
+            errors.append(f"{browser_name}/math[perp-near]: expected ≠, got {pp_near}")
+        page.evaluate("() => window.__sim.goTo(0, 'perp', { chordA: 208, chordB: 332, offCentre: true, refX: 0, refY: 0.6 })")
+        pp_spec = page.evaluate("""() => ({
+            isBisected: window.__sim.getComputed().isBisected,
+            status: document.getElementById('ui-reason-status').textContent,
+        })""")
+        if not pp_spec["isBisected"] or pp_spec["status"] != "特例成立":
+            errors.append(f"{browser_name}/math[perp-special]: expected 特例成立, got {pp_spec}")
+        page.evaluate("() => window.__sim.goTo(0, 'perp', { chordA: 0, chordB: 30, offCentre: true, refX: 0, refY: 2 })")
+        if page.evaluate("() => window.__sim.getComputed().footOnSegment"):
+            errors.append(f"{browser_name}/math[perp-ext-foot]: expected footOnSegment=false")
+        if shots_dir and browser_name == "chromium":
+            page.screenshot(path=str(shots_dir / "desktop_perp_ext_foot.png"), full_page=False)
+
+        # 5d. Concyclic near-circle OD=4.80 must NOT be green/concyclic; snap -> 5.00; collinear -> degenerate
+        d48_x = 4.8 * 0.6967067
+        d48_y = 4.8 * 0.7173561
+        page.evaluate("([dx, dy]) => window.__sim.goTo(2, 'concyclic', { aDeg: 148, bDeg: 224, cDeg: 326, dx, dy })", [d48_x, d48_y])
+        cc_near = page.evaluate("""() => ({
+            isConcyclic: window.__sim.getComputed().isConcyclic,
+            status: document.getElementById('ui-reason-status').textContent,
+        })""")
+        if cc_near["isConcyclic"] or cc_near["status"] != "唔成立":
+            errors.append(f"{browser_name}/math[concyclic-4.8]: expected 唔成立, got {cc_near}")
+        if shots_dir and browser_name == "chromium":
+            page.screenshot(path=str(shots_dir / "desktop_concyclic_near.png"), full_page=False)
+        page.click("#btn-snap-circle")
+        cc_snap = page.evaluate("() => ({ ok: window.__sim.getComputed().isConcyclic, od: window.__sim.getComputed().distOD, status: document.getElementById('ui-reason-status').textContent })")
+        if not cc_snap["ok"] or abs(cc_snap["od"] - 5.0) > 1e-4 or cc_snap["status"] != "成立":
+            errors.append(f"{browser_name}/math[concyclic-snap]: {cc_snap}")
+        col_xy = page.evaluate("""() => {
+            const c = window.__sim.getComputed();
+            return [(c.A.x + c.C.x) / 2, (c.A.y + c.C.y) / 2];
+        }""")
+        page.evaluate("([dx, dy]) => window.__sim.goTo(2, 'concyclic', { aDeg: 148, bDeg: 224, cDeg: 326, dx, dy })", col_xy)
+        cc_deg = page.evaluate("() => ({ deg: window.__sim.getComputed().isDegenerate, status: document.getElementById('ui-reason-status').textContent })")
+        if not cc_deg["deg"] or cc_deg["status"] != "退化":
+            errors.append(f"{browser_name}/math[concyclic-degenerate]: {cc_deg}")
+
+        # 5e. OABC trap minor-arc reflex (220° = 2 * 110°)
+        page.evaluate("() => window.__sim.goTo(2, 'opp', { trapOABC: true, aDeg: 205, bDeg: 275, cDeg: 345 })")
+        oabc_refl = page.evaluate("""() => ({
+            subtSweep: window.__sim.getComputed().subtSweep,
+            formula: document.getElementById('formula-card').textContent,
+        })""")
+        if oabc_refl["subtSweep"] <= 180 or "反角 ∠AOC = 2∠ABC = 220°" not in oabc_refl["formula"]:
+            errors.append(f"{browser_name}/math[oabc-reflex]: {oabc_refl}")
+        if shots_dir and browser_name == "chromium":
+            page.screenshot(path=str(shots_dir / "desktop_oabc_reflex.png"), full_page=False)
+
+        # 5f. Ext crossed D (260°) updates dynamic names in formula
+        page.evaluate("() => window.__sim.goTo(2, 'ext', { aDeg: 132, bDeg: 220, cDeg: 324, dDeg: 260 })")
+        ext_cr = page.evaluate("""() => ({
+            err: window.__sim.getComputed().errDeg,
+            vk: window.__sim.getComputed().vertexKeys,
+            formula: document.getElementById('formula-card').textContent,
+        })""")
+        if ext_cr["err"] > 1e-4 or ext_cr["vk"] != ["A", "B", "D", "C"] or "∠CDE" not in ext_cr["formula"] or "∠BAC" not in ext_cr["formula"]:
+            errors.append(f"{browser_name}/math[ext-crossed]: {ext_cr}")
+
         # Deep-link allowlist ignores unknown keys & unsafe payloads
         page.goto(f"{base_url}/?station=3&sub=alt&theme=light&lang=en&unknown=evil&limitT=0.35", wait_until="domcontentloaded")
         page.wait_for_function("() => window.__ready === true", timeout=15000)

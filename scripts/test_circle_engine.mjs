@@ -304,11 +304,19 @@ t('CIR-039', 'solveTangentKite arbitrary diagonal position preserves orthogonali
   approx(res.angleAOB, 120, 1e-5);
   approx(res.angleAKB, 60, 1e-5);
 });
-t('CIR-040', 'solveConcyclicTest handles origin D(0,0) safely without NaN', () => {
-  const res = eng.solveConcyclicTest({ dx: 0, dy: 0, r: 5 });
-  assert.equal(res.isConcyclic, false);
-  assert.equal(res.position, 'inside');
-  assert.ok(Number.isFinite(res.oppSum));
+t('CIR-040', 'solveConcyclicTest handles origin D(0,0) safely without NaN (near-diameter & interior)', () => {
+  // Default chord (148°, 326°) spans 178°, so origin lies ~0.087 units from line AC -> collinear guard fires cleanly
+  const resNear = eng.solveConcyclicTest({ dx: 0, dy: 0, r: 5 });
+  assert.equal(resNear.isConcyclic, false);
+  assert.equal(resNear.isDegenerate, true);
+  assert.equal(resNear.position, 'collinear');
+  assert.ok(Number.isFinite(resNear.oppSum));
+  // Clearly non-diameter chord (120°, 330°) places origin strictly inside
+  const resIn = eng.solveConcyclicTest({ aDeg: 120, bDeg: 220, cDeg: 330, dx: 0, dy: 0, r: 5 });
+  assert.equal(resIn.isConcyclic, false);
+  assert.equal(resIn.isDegenerate, false);
+  assert.equal(resIn.position, 'inside');
+  assert.ok(Number.isFinite(resIn.oppSum));
 });
 t('CIR-041', 'solveCentreAngle full 360 sweep invariance', () => {
   for (let c = 0; c < 360; c += 15) {
@@ -348,6 +356,167 @@ t('CIR-045', 'solveCyclicExt and solveCyclicQuad enforce wrap-around gap near 0/
   const quad = eng.solveCyclicQuad({ aDeg: 355, bDeg: 359, cDeg: 2, dDeg: 350, trapOABC: false });
   approx(quad.oppPair1.sum, 180, 1e-6);
   approx(quad.oppPair2.sum, 180, 1e-6);
+});
+
+// Full-Domain Parameter Sweeps & Display-Formula Consistency Gates (CIR-046 .. CIR-055)
+t('CIR-046', 'clampAwayFrom full-circle sweep guarantees zero minSep violations', () => {
+  for (let p = 0; p < 360; p += 30) {
+    for (let q = 0; q < 360; q += 6) {
+      const Q = eng.clampAwayFrom(q, [p], 22);
+      for (let r = 0; r < 360; r += 6) {
+        const R = eng.clampAwayFrom(r, [p, Q], 22);
+        const dPQ = Math.abs(eng.signedAngleDiffDeg(p, Q));
+        const dPR = Math.abs(eng.signedAngleDiffDeg(p, R));
+        const dQR = Math.abs(eng.signedAngleDiffDeg(Q, R));
+        assert.ok(dPQ >= 21.999 && dPR >= 21.999 && dQR >= 21.999,
+          `clampAwayFrom failed p=${p} q=${q} r=${r} -> Q=${Q} R=${R} gaps=(${dPQ},${dPR},${dQR})`);
+      }
+    }
+  }
+});
+
+t('CIR-047', 'solveAltSegment full 360x360 sweep + user repro (188.4° vs 148°)', () => {
+  const repro = eng.solveAltSegment({ pDeg: 270, qDeg: 188.4, rDeg: 148, side: 'right', limitT: 1 });
+  approx(repro.tanChordDeg, repro.altInscribedDeg, 1e-6, 'user repro');
+  approx(repro.theoremErrDeg, 0, 1e-6, 'user repro err');
+  assert.equal(repro.isCCW_PQR, false);
+  assert.equal(repro.activeTanSide, 'left');
+  approx(repro.tanChordDeg, 40.8, 1e-5, 'user repro value');
+  for (const side of ['right', 'left']) {
+    for (let q = 0; q < 360; q += 15) {
+      for (let rd = 0; rd < 360; rd += 15) {
+        const res = eng.solveAltSegment({ pDeg: 270, qDeg: q, rDeg: rd, side, limitT: 1 });
+        assert.ok(res.theoremErrDeg < 1e-6, `alt ${side} q=${q} r=${rd} err=${res.theoremErrDeg}`);
+      }
+    }
+  }
+});
+
+t('CIR-048', 'solveAltSegment limit proof holds for BOTH cyclic orders across t in [0,1]', () => {
+  for (const [q, rd] of [[38, 148], [188.4, 148], [210, 60], [320, 120]]) {
+    for (const lt of [0, 0.25, 0.5, 0.75, 0.99, 1]) {
+      const res = eng.solveAltSegment({ pDeg: 270, qDeg: q, rDeg: rd, side: 'right', limitT: lt });
+      assert.ok(res.limitErrDeg < 1e-5, `alt limit q=${q} r=${rd} t=${lt} err=${res.limitErrDeg}`);
+    }
+  }
+  for (let q = 0; q < 360; q += 30) {
+    for (let rd = 0; rd < 360; rd += 30) {
+      for (const lt of [0, 0.5, 1]) {
+        const res = eng.solveAltSegment({ pDeg: 270, qDeg: q, rDeg: rd, side: 'right', limitT: lt });
+        assert.ok(res.limitErrDeg < 1e-5, `alt sweep limit q=${q} r=${rd} t=${lt} err=${res.limitErrDeg}`);
+      }
+    }
+  }
+});
+
+t('CIR-049', 'solveEqualChords full sweep guarantees chordsEqual===equidistant & 2dp display parity', () => {
+  for (let a = 0; a < 360; a += 20) {
+    for (let b = 0; b < 360; b += 40) {
+      for (let sp = 30; sp <= 180; sp += 15) {
+        const r = eng.solveEqualChords({ chordA: a, chordB: b, chordC: 35, spanDeg: sp, lockEqual: false });
+        assert.equal(r.chordsEqual, r.equidistant, `tol mismatch a=${a} b=${b} sp=${sp}`);
+        if (r.chordsEqual) {
+          assert.equal(eng.formatNum(r.lenAB), eng.formatNum(r.lenCD), `chordsEqual len mismatch a=${a} b=${b} sp=${sp}`);
+          assert.equal(eng.formatNum(r.d1), eng.formatNum(r.d2), `chordsEqual d mismatch a=${a} b=${b} sp=${sp}`);
+        }
+      }
+    }
+  }
+  const diam = eng.solveEqualChords({ chordA: 180, chordB: 0, chordC: 45, lockEqual: true });
+  approx(diam.abArc, 180, 1e-6);
+  approx(diam.lenAB, 10, 1e-6);
+  approx(diam.lenCD, 10, 1e-6);
+});
+
+t('CIR-050', 'solveChordPerp offCentre sweep checks strict isBisected, extension foot & diameter', () => {
+  const near = eng.solveChordPerp({ chordA: 208, chordB: 332, offCentre: true, refX: -0.1, refY: 0.6 });
+  assert.equal(near.isBisected, false);
+  const exact = eng.solveChordPerp({ chordA: 208, chordB: 332, offCentre: true, refX: 0, refY: 0.6 });
+  assert.equal(exact.isBisected, true);
+  assert.equal(exact.isThroughCentre, false);
+  const extFoot = eng.solveChordPerp({ chordA: 0, chordB: 30, offCentre: true, refX: 0, refY: 2 });
+  assert.equal(extFoot.footOnSegment, false);
+  const diam = eng.solveChordPerp({ chordA: 180, chordB: 0, offCentre: false });
+  assert.ok(Number.isFinite(diam.angleAtM) && diam.angleAtM === 90);
+});
+
+t('CIR-051', 'solveConcyclicTest enforces strict 0.001 tolerance and collinear degenerate guard', () => {
+  for (const dist of [4.65, 4.8, 5.2, 5.35]) {
+    const res = eng.solveConcyclicTest({ aDeg: 148, bDeg: 224, cDeg: 326, dx: dist * Math.cos(0.8), dy: dist * Math.sin(0.8), r: 5 });
+    assert.equal(res.isConcyclic, false, `dist=${dist} must NOT be concyclic`);
+  }
+  const A = eng.ptOnCircle(0, 0, 5, 148);
+  const C = eng.ptOnCircle(0, 0, 5, 326);
+  const midAC = { x: (A.x + C.x) / 2, y: (A.y + C.y) / 2 };
+  const degRes = eng.solveConcyclicTest({ aDeg: 148, bDeg: 224, cDeg: 326, dx: midAC.x, dy: midAC.y, r: 5 });
+  assert.equal(degRes.isDegenerate, true);
+  assert.equal(degRes.isConcyclic, false);
+  const snapped = eng.solveConcyclicTest({ aDeg: 148, bDeg: 224, cDeg: 326, dx: degRes.snapD.x, dy: degRes.snapD.y, r: 5 });
+  if (!snapped.isDegenerate) {
+    assert.equal(snapped.isConcyclic, true);
+    if (snapped.testMode === 'opp_supp') assert.equal(eng.formatAngle(snapped.oppSum), '180°');
+    else assert.equal(eng.formatAngle(snapped.sameSideDiff), '0°');
+  }
+});
+
+t('CIR-052', 'solveCyclicQuad trapOABC full sweep matches 2*angleB and strict 180 coincidence', () => {
+  for (let a = 0; a < 360; a += 30) {
+    for (let b = 0; b < 360; b += 30) {
+      const rt = eng.solveCyclicQuad({ aDeg: a, bDeg: b, cDeg: 345, trapOABC: true });
+      const targetCentral = rt.subtSweep > 180 ? rt.reflexAOC : rt.interiorAOC;
+      approx(targetCentral, 2 * rt.angleB, 1e-5, `a=${a} b=${b}`);
+      if (rt.isCoincident180) {
+        assert.equal(eng.formatAngle(rt.sumOB), '180°', `a=${a} b=${b} sumOB=${rt.sumOB}`);
+      }
+    }
+  }
+});
+
+t('CIR-053', 'solveCentreAngle full sweep + 0.2° snap exact 1dp 2:1 parity', () => {
+  const semiNear = eng.solveCentreAngle({ aDeg: 180, bDeg: 1, cDeg: 90 });
+  assert.equal(semiNear.shapeKind, 'reflex');
+  assert.equal(semiNear.isReflex, true);
+  for (let a = 0; a < 360; a += 18) {
+    for (let c = 0; c < 360; c += 24) {
+      const aSnap = Math.round((a + 0.4) * 5) / 5;
+      const r = eng.solveCentreAngle({ aDeg: aSnap, bDeg: 325, cDeg: c });
+      approx(r.centralDeg, 2 * r.inscribedDeg, 1e-5);
+      if (r.shapeKind === 'semicircle') assert.equal(eng.formatAngle(r.centralDeg), '180°');
+      if (r.centralDeg > 180.05) assert.equal(r.isReflex, true);
+      const fc = parseFloat(eng.formatAngle(r.centralDeg));
+      const fi = parseFloat(eng.formatAngle(r.inscribedDeg));
+      approx(fc, 2 * fi, 0.051, `snap 1dp a=${aSnap} c=${c}`);
+    }
+  }
+});
+
+t('CIR-054', 'solveCyclicExt dynamic vertexKeys/names stay consistent across crossings', () => {
+  for (let a = 0; a < 360; a += 30) {
+    for (let d = 0; d < 360; d += 15) {
+      const r = eng.solveCyclicExt({ aDeg: a, bDeg: 220, cDeg: 324, dDeg: d });
+      approx(r.errDeg, 0, 1e-6);
+      assert.equal(r.extName, `${r.vertexKeys[3]}${r.vertexKeys[2]}E`);
+      assert.equal(r.oppName, `${r.vertexKeys[1]}${r.vertexKeys[0]}${r.vertexKeys[3]}`);
+      assert.equal(r.adjName, `${r.vertexKeys[1]}${r.vertexKeys[2]}${r.vertexKeys[3]}`);
+    }
+  }
+});
+
+t('CIR-055', 'sameSegment, semicircle, tangentRadius & tangentKite full-domain sweep', () => {
+  for (let d = 0; d < 360; d += 30) {
+    const semi = eng.solveSemicircle({ diamDeg: d, cDeg: d + 60 });
+    approx(semi.angleC, 90, 1e-5);
+    const rad = eng.solveTangentRadius({ pDeg: d });
+    approx(rad.angleOPT, 90, 1e-5);
+    const kite = eng.solveTangentKite({ kx: 9.5 * Math.cos(eng.degToRad(d)), ky: 9.5 * Math.sin(eng.degToRad(d)) });
+    approx(kite.sumOK, 180, 1e-5);
+    approx(kite.lenKA, kite.lenKB, 1e-6);
+    for (let c = 0; c < 360; c += 60) {
+      const ss = eng.solveSameSegment({ aDeg: 218, bDeg: 322, cDeg: c, dDeg: d });
+      if (ss.sameArc) approx(ss.angleC, ss.angleD, 1e-5);
+      else approx(ss.angleC + ss.angleD, 180, 1e-5);
+    }
+  }
 });
 
 let passed = 0;

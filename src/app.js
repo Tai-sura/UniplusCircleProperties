@@ -8,6 +8,7 @@
 import {
   PRECISION_POLICY,
   clamp,
+  normDeg,
   formatAngle,
   formatNum,
   ptOnCircle,
@@ -300,6 +301,18 @@ function wrapDeg360(d) {
   return ((Number(d) % 360) + 360) % 360;
 }
 
+function sepDp(a, b, baseDp = 2) {
+  if (!Number.isFinite(a) || !Number.isFinite(b) || Math.abs(a - b) < 1e-6) return baseDp;
+  for (let dp = baseDp; dp <= 4; dp++) {
+    if (a.toFixed(dp) !== b.toFixed(dp)) return dp;
+  }
+  return 4;
+}
+
+function snapCircleDeg(d) {
+  return normDeg(Math.round(d * 5) / 5);
+}
+
 function setTipAndAria(el, tip, aria) {
   if (!el) return;
   if (tip !== undefined) el.dataset.tip = tip;
@@ -501,8 +514,16 @@ function renderReasonBar(comp) {
   let isTrap = false;
 
   if (state.sub === 'perp' && comp.offCentre) {
-    isTrap = true;
-    badgeTxt = tUi(L, 'statusTrap');
+    if (comp.isThroughCentre) {
+      isTrap = false;
+      badgeTxt = tUi(L, 'statusOk');
+    } else if (comp.isBisected) {
+      isTrap = false;
+      badgeTxt = tUi(L, 'statusSpecial');
+    } else {
+      isTrap = true;
+      badgeTxt = tUi(L, 'statusTrap');
+    }
   } else if (state.sub === 'same' && !comp.sameArc) {
     en = 'opp. ∠s, cyclic quad.';
     zh = '圓內接四邊形對角（已跨弦）';
@@ -514,13 +535,20 @@ function renderReasonBar(comp) {
     isTrap = true;
     badgeTxt = tUi(L, 'statusNotCyclic');
   } else if (state.sub === 'concyclic') {
-    if (comp.testMode === 'same_segment') {
-      en = 'converse of ∠s in same segment';
-      zh = '同弓形圓周角逆定理';
-    }
-    if (!comp.isConcyclic) {
+    if (comp.isDegenerate) {
+      en = 'collinear / degenerate points';
+      zh = '三點共線或重合（非四邊形）';
       isTrap = true;
-      badgeTxt = tUi(L, 'statusFalse');
+      badgeTxt = tUi(L, 'statusDegenerate');
+    } else {
+      if (comp.testMode === 'same_segment') {
+        en = 'converse of ∠s in same segment';
+        zh = '同弓形圓周角逆定理';
+      }
+      if (!comp.isConcyclic) {
+        isTrap = true;
+        badgeTxt = tUi(L, 'statusFalse');
+      }
     }
   } else if (state.sub === 'alt' && !comp.isAtLimit) {
     en = 'ext. ∠, cyclic quad. → ∠ in alt. segment';
@@ -595,7 +623,7 @@ function syncControlStructure(comp) {
     cards =
       sliderCardHtml('rng-chorda', tUi(L, 'lblChordA'), 'val-chorda', formatAngle(state.chordA, 0), 0, 360, 1, Math.round(wrapDeg360(state.chordA))) +
       sliderCardHtml('rng-chordc', tUi(L, 'lblChordC'), 'val-chordc', formatAngle(state.chordC, 0), 0, 360, 1, Math.round(wrapDeg360(state.chordC))) +
-      (!state.lockEqual ? sliderCardHtml('rng-span', tUi(L, 'lblChordSpan'), 'val-span', formatAngle(comp.effSpan, 0), 32, 174, 1, Math.round(comp.effSpan)) : '');
+      (!state.lockEqual ? sliderCardHtml('rng-span', tUi(L, 'lblChordSpan'), 'val-span', formatAngle(comp.effSpan, 0), 30, 180, 1, Math.round(comp.effSpan)) : '');
     actions = `
       <label class="toggle-row">
         <input type="checkbox" id="chk-lockeq" ${state.lockEqual ? 'checked' : ''}>
@@ -773,9 +801,15 @@ function syncControlStructure(comp) {
 }
 
 function getAltFormulaText(comp) {
-  return comp.isAtLimit
-    ? (state.lang === 'en' ? `Tan-chord ∠ = ${formatAngle(comp.tanChordDeg)} = Opp. inscribed ∠` : `切弦角 = ${formatAngle(comp.tanChordDeg)} = 交錯圓周角`)
-    : `S → P (${comp.limitT.toFixed(2)}): ∠EPQ = ∠SRQ = ${formatAngle(comp.secantExtDeg)}`;
+  if (!comp.isAtLimit) {
+    return `S → P (${comp.limitT.toFixed(2)}): ∠EPQ = ∠SRQ = ${formatAngle(comp.secantExtDeg)}`;
+  }
+  const tanLbl = comp.activeTanSide === 'right' ? 'T_R' : 'T_L';
+  const isPQ = comp.side === 'right';
+  const pairTxt = isPQ
+    ? `∠${tanLbl}PQ = ∠PRQ`
+    : `∠${tanLbl}PR = ∠PQR`;
+  return `${pairTxt} = ${formatAngle(comp.tanChordDeg)}`;
 }
 
 function syncSliderControl(id, value, valId, text) {
@@ -802,12 +836,22 @@ function updateReadoutsAndValues(comp) {
 
   if (s === 'perp') {
     if (comp.offCentre) {
+      const dp = comp.isBisected ? 2 : sepDp(comp.distAF, comp.distFB, 2);
+      const cls = comp.isBisected ? 'ok' : 'warn';
       mHtml =
-        metricHtml('AF', formatNum(comp.distAF), 'warn') +
-        metricHtml('FB', formatNum(comp.distFB), 'warn') +
+        metricHtml('AF', formatNum(comp.distAF, dp), cls) +
+        metricHtml('FB', formatNum(comp.distFB, dp), cls) +
         metricHtml('PF', formatNum(comp.distPF)) +
         metricHtml('AM = MB', formatNum(comp.distAM));
-      fText = `AF = ${formatNum(comp.distAF)} ${comp.isBisected ? '=' : '≠'} FB = ${formatNum(comp.distFB)}  (P ≠ O)`;
+      if (comp.isThroughCentre) {
+        fText = `AF = ${formatNum(comp.distAF, dp)} = FB = ${formatNum(comp.distFB)}  (P = O)`;
+      } else if (comp.isBisected) {
+        fText = L === 'en'
+          ? `AF = FB = ${formatNum(comp.distAF, dp)}  (special: PF passes through O)`
+          : `AF = FB = ${formatNum(comp.distAF, dp)}（特例：直線 PF 過 O）`;
+      } else {
+        fText = `AF = ${formatNum(comp.distAF, dp)} ≠ FB = ${formatNum(comp.distFB, dp)}  (P ≠ O)`;
+      }
     } else {
       mHtml =
         metricHtml('AM = MB', formatNum(comp.distAM), 'ok') +
@@ -816,22 +860,24 @@ function updateReadoutsAndValues(comp) {
         metricHtml('∠OMA', formatAngle(comp.angleAtM), 'ok');
       fText = `r² = d² + (AB/2)²  ⇒  ${formatNum(comp.pythLHS)} = ${formatNum(comp.pythRHS)}`;
     }
-    syncSliderControl('rng-chorda', Math.round(wrapDeg360(state.chordA)), 'val-chorda', formatAngle(state.chordA, 0));
-    syncSliderControl('rng-chordb', Math.round(wrapDeg360(state.chordB)), 'val-chordb', formatAngle(state.chordB, 0));
-    syncSliderControl('rng-refx', state.refX, 'val-refx', formatNum(state.refX));
+    syncSliderControl('rng-chorda', Math.round(wrapDeg360(comp.aDeg)), 'val-chorda', formatAngle(comp.aDeg, 0));
+    syncSliderControl('rng-chordb', Math.round(wrapDeg360(comp.bDeg)), 'val-chordb', formatAngle(comp.bDeg, 0));
+    syncSliderControl('rng-refx', comp.P.x, 'val-refx', formatNum(comp.P.x));
     const chk = document.getElementById('chk-offcentre');
     if (chk) chk.checked = Boolean(state.offCentre);
   } else if (s === 'equal') {
+    const lenDp = comp.chordsEqual ? 2 : sepDp(comp.lenAB, comp.lenCD, 2);
+    const dDp = comp.chordsEqual ? 2 : sepDp(comp.d1, comp.d2, 2);
     mHtml =
-      metricHtml('AB', formatNum(comp.lenAB)) +
-      metricHtml('CD', formatNum(comp.lenCD), comp.chordsEqual ? 'ok' : '') +
-      metricHtml('d₁ (OM₁)', formatNum(comp.d1)) +
-      metricHtml('d₂ (OM₂)', formatNum(comp.d2), comp.equidistant ? 'ok' : 'warn');
+      metricHtml('AB', formatNum(comp.lenAB, lenDp)) +
+      metricHtml('CD', formatNum(comp.lenCD, lenDp), comp.chordsEqual ? 'ok' : '') +
+      metricHtml('d₁ (OM₁)', formatNum(comp.d1, dDp)) +
+      metricHtml('d₂ (OM₂)', formatNum(comp.d2, dDp), comp.equidistant ? 'ok' : 'warn');
     fText = comp.chordsEqual
-      ? `AB = CD = ${formatNum(comp.lenAB)}  ⇔  d₁ = d₂ = ${formatNum(comp.d1)}`
+      ? `AB = CD = ${formatNum(comp.lenAB, lenDp)}  ⇔  d₁ = d₂ = ${formatNum(comp.d1, dDp)}`
       : `d₂ ${comp.d2 < comp.d1 ? '<' : '>'} d₁  ⇒  CD ${comp.lenCD > comp.lenAB ? '>' : '<'} AB`;
-    syncSliderControl('rng-chorda', Math.round(wrapDeg360(state.chordA)), 'val-chorda', formatAngle(state.chordA, 0));
-    syncSliderControl('rng-chordc', Math.round(wrapDeg360(state.chordC)), 'val-chordc', formatAngle(state.chordC, 0));
+    syncSliderControl('rng-chorda', Math.round(wrapDeg360(comp.aDeg)), 'val-chorda', formatAngle(comp.aDeg, 0));
+    syncSliderControl('rng-chordc', Math.round(wrapDeg360(comp.cDeg)), 'val-chordc', formatAngle(comp.cDeg, 0));
     syncSliderControl('rng-span', Math.round(comp.effSpan), 'val-span', formatAngle(comp.effSpan, 0));
     const chk = document.getElementById('chk-lockeq');
     if (chk) chk.checked = Boolean(state.lockEqual);
@@ -846,8 +892,8 @@ function updateReadoutsAndValues(comp) {
       metricHtml('∠AOB / ∠ACB', '2.00×') +
       metricHtml(tUi(L, 'lblShape'), tUi(L, shapeKey));
     fText = `${formatAngle(comp.centralDeg)} = 2 × ${formatAngle(comp.inscribedDeg)}`;
-    syncSliderControl('rng-adeg', Math.round(wrapDeg360(state.aDeg)), 'val-adeg', formatAngle(state.aDeg, 0));
-    syncSliderControl('rng-cdeg', Math.round(wrapDeg360(state.cDeg)), 'val-cdeg', formatAngle(state.cDeg, 0));
+    syncSliderControl('rng-adeg', Math.round(wrapDeg360(comp.aDeg)), 'val-adeg', formatAngle(comp.aDeg, 0));
+    syncSliderControl('rng-cdeg', Math.round(wrapDeg360(comp.cDeg)), 'val-cdeg', formatAngle(comp.cDeg, 0));
   } else if (s === 'semi') {
     mHtml =
       metricHtml('∠ACB', formatAngle(comp.angleC), 'ok') +
@@ -855,8 +901,8 @@ function updateReadoutsAndValues(comp) {
       metricHtml('∠CBA', formatAngle(comp.angleB)) +
       metricHtml('Σ △ABC', formatAngle(comp.sumCheck), 'ok');
     fText = `AB = 2R = ${formatNum(2 * comp.r)}  ⇒  ∠ACB = 90°  (C ≠ A, B)`;
-    syncSliderControl('rng-diamdeg', Math.round(wrapDeg360(state.diamDeg)), 'val-diamdeg', formatAngle(state.diamDeg, 0));
-    syncSliderControl('rng-cdeg', Math.round(wrapDeg360(state.cDeg)), 'val-cdeg', formatAngle(state.cDeg, 0));
+    syncSliderControl('rng-diamdeg', Math.round(wrapDeg360(comp.aDeg)), 'val-diamdeg', formatAngle(comp.aDeg, 0));
+    syncSliderControl('rng-cdeg', Math.round(wrapDeg360(comp.cDeg)), 'val-cdeg', formatAngle(comp.cDeg, 0));
   } else if (s === 'same') {
     mHtml =
       metricHtml('∠ACB', formatAngle(comp.angleC), 'ok') +
@@ -866,8 +912,8 @@ function updateReadoutsAndValues(comp) {
     fText = comp.sameArc
       ? (L === 'en' ? `Same arc: ∠ACB = ∠ADB = ${formatAngle(comp.angleC)}` : `同弓形：∠ACB = ∠ADB = ${formatAngle(comp.angleC)}`)
       : (L === 'en' ? `Opposite arcs: ∠ACB + ∠ADB = ${formatAngle(comp.sumDeg)} = 180°` : `相反兩側：∠ACB + ∠ADB = ${formatAngle(comp.sumDeg)} = 180°`);
-    syncSliderControl('rng-adeg', Math.round(wrapDeg360(state.aDeg)), 'val-adeg', formatAngle(state.aDeg, 0));
-    syncSliderControl('rng-ddeg', Math.round(wrapDeg360(state.dDeg)), 'val-ddeg', formatAngle(state.dDeg, 0));
+    syncSliderControl('rng-adeg', Math.round(wrapDeg360(comp.aDeg)), 'val-adeg', formatAngle(comp.aDeg, 0));
+    syncSliderControl('rng-ddeg', Math.round(wrapDeg360(comp.dDeg)), 'val-ddeg', formatAngle(comp.dDeg, 0));
   } else if (s === 'opp') {
     if (comp.trapOABC) {
       mHtml =
@@ -877,15 +923,15 @@ function updateReadoutsAndValues(comp) {
         metricHtml('∠B + ∠O', formatAngle(comp.sumOB), 'warn');
       if (comp.subtSweep > 180) {
         fHtml = L === 'en'
-          ? `O is centre! Reflex ∠AOC = 2∠ABC = ${formatAngle(comp.reflexAOC)} <span class="nowrap">(not 180°−∠B)</span>`
-          : `O 唔喺圓周！反角 ∠AOC = 2∠ABC = ${formatAngle(comp.reflexAOC)}<span class="nowrap">（唔係 180°−∠B）</span>`;
+          ? `O is centre!<br><span class="nowrap">Reflex ∠AOC = 2∠ABC = ${formatAngle(comp.reflexAOC)}</span> <span class="nowrap">(not 180°−∠B)</span>`
+          : `O 唔喺圓周！<br><span class="nowrap">反角 ∠AOC = 2∠ABC = ${formatAngle(comp.reflexAOC)}</span><span class="nowrap">（唔係 180°−∠B）</span>`;
       } else {
         fHtml = L === 'en'
-          ? `O is centre! ∠AOC = 2∠ABC = ${formatAngle(comp.interiorAOC)} <span class="nowrap">(not 180°−∠B)</span>`
-          : `O 唔喺圓周！∠AOC = 2∠ABC = ${formatAngle(comp.interiorAOC)}<span class="nowrap">（唔係 180°−∠B）</span>`;
+          ? `O is centre!<br><span class="nowrap">∠AOC = 2∠ABC = ${formatAngle(comp.interiorAOC)}</span> <span class="nowrap">(not 180°−∠B)</span>`
+          : `O 唔喺圓周！<br><span class="nowrap">∠AOC = 2∠ABC = ${formatAngle(comp.interiorAOC)}</span><span class="nowrap">（唔係 180°−∠B）</span>`;
       }
-      syncSliderControl('rng-adeg', Math.round(wrapDeg360(state.aDeg)), 'val-adeg', formatAngle(state.aDeg, 0));
-      syncSliderControl('rng-bdeg', Math.round(wrapDeg360(state.bDeg)), 'val-bdeg', formatAngle(state.bDeg, 0));
+      syncSliderControl('rng-adeg', Math.round(wrapDeg360(comp.aDeg)), 'val-adeg', formatAngle(comp.aDeg, 0));
+      syncSliderControl('rng-bdeg', Math.round(wrapDeg360(comp.bDeg)), 'val-bdeg', formatAngle(comp.bDeg, 0));
     } else {
       mHtml =
         metricHtml(`∠${comp.oppPair1.names[0]}`, formatAngle(comp.oppPair1.a)) +
@@ -893,32 +939,42 @@ function updateReadoutsAndValues(comp) {
         metricHtml(`∠${comp.oppPair2.names[0]}`, formatAngle(comp.oppPair2.a)) +
         metricHtml(`∠${comp.oppPair2.names[1]}`, formatAngle(comp.oppPair2.b));
       fText = `∠${comp.oppPair1.names[0]}+∠${comp.oppPair1.names[1]} = 180°  |  ∠${comp.oppPair2.names[0]}+∠${comp.oppPair2.names[1]} = 180°`;
-      syncSliderControl('rng-adeg', Math.round(wrapDeg360(state.aDeg)), 'val-adeg', formatAngle(state.aDeg, 0));
-      syncSliderControl('rng-ddeg', Math.round(wrapDeg360(state.dDeg)), 'val-ddeg', formatAngle(state.dDeg, 0));
+      syncSliderControl('rng-adeg', Math.round(wrapDeg360(comp.aDeg)), 'val-adeg', formatAngle(comp.aDeg, 0));
+      syncSliderControl('rng-ddeg', Math.round(wrapDeg360(comp.dDeg)), 'val-ddeg', formatAngle(comp.dDeg, 0));
     }
     const chk = document.getElementById('chk-oabc');
     if (chk) chk.checked = Boolean(state.trapOABC);
   } else if (s === 'ext') {
+    const extN = comp.extName || 'DCE';
+    const oppN = comp.oppName || 'BAD';
+    const adjN = comp.adjName || 'BCD';
     mHtml =
-      metricHtml(L === 'en' ? 'Ext. ∠DCE' : '外角 ∠DCE', formatAngle(comp.extAngleDCE), 'ok') +
-      metricHtml(L === 'en' ? 'Int. Opp. ∠BAD' : '內對角 ∠BAD', formatAngle(comp.intOppAngleBAD), 'ok') +
-      metricHtml(L === 'en' ? 'Adj. ∠BCD' : '鄰角 ∠BCD', formatAngle(comp.intAdjBCD)) +
+      metricHtml(L === 'en' ? `Ext. ∠${extN}` : `外角 ∠${extN}`, formatAngle(comp.extAngleDCE), 'ok') +
+      metricHtml(L === 'en' ? `Int. Opp. ∠${oppN}` : `內對角 ∠${oppN}`, formatAngle(comp.intOppAngleBAD), 'ok') +
+      metricHtml(L === 'en' ? `Adj. ∠${adjN}` : `鄰角 ∠${adjN}`, formatAngle(comp.intAdjBCD)) +
       metricHtml(tUi(L, 'lblDiff'), formatAngle(comp.errDeg));
-    fText = `∠DCE = ${formatAngle(comp.extAngleDCE)} = ∠BAD`;
-    syncSliderControl('rng-adeg', Math.round(wrapDeg360(state.aDeg)), 'val-adeg', formatAngle(state.aDeg, 0));
-    syncSliderControl('rng-ddeg', Math.round(wrapDeg360(state.dDeg)), 'val-ddeg', formatAngle(state.dDeg, 0));
+    fText = `∠${extN} = ${formatAngle(comp.extAngleDCE)} = ∠${oppN}`;
+    const degA = comp.degByKey ? comp.degByKey.A : comp.aDeg;
+    const degD = comp.degByKey ? comp.degByKey.D : comp.dDeg;
+    syncSliderControl('rng-adeg', Math.round(wrapDeg360(degA)), 'val-adeg', formatAngle(degA, 0));
+    syncSliderControl('rng-ddeg', Math.round(wrapDeg360(degD)), 'val-ddeg', formatAngle(degD, 0));
   } else if (s === 'concyclic') {
-    const od = Math.hypot(state.dx, state.dy);
-    const dAng = wrapDeg360((Math.atan2(state.dy, state.dx) * 180) / Math.PI);
+    const dAng = wrapDeg360((Math.atan2(comp.D.y, comp.D.x) * 180) / Math.PI);
     mHtml =
       metricHtml('OD', formatNum(comp.distOD), comp.isConcyclic ? 'ok' : 'warn') +
       metricHtml('R', formatNum(comp.r)) +
       metricHtml('∠ABC', formatAngle(comp.angleB)) +
-      metricHtml('∠ADC', formatAngle(comp.angleD), comp.isConcyclic ? 'ok' : 'warn');
-    fText = comp.testMode === 'opp_supp'
-      ? (L === 'en' ? `∠B + ∠D = ${formatAngle(comp.oppSum)}  (Concyclic iff 180°)` : `∠B + ∠D = ${formatAngle(comp.oppSum)}（等於 180° 即共圓）`)
-      : (L === 'en' ? `|∠D − ∠B| = ${formatAngle(comp.sameSideDiff)}  (Concyclic iff 0°)` : `|∠D − ∠B| = ${formatAngle(comp.sameSideDiff)}（等於 0° 即共圓）`);
-    syncSliderControl('rng-od', od.toFixed(2), 'val-od', formatNum(od));
+      metricHtml('∠ADC', comp.isDegenerate ? '—' : formatAngle(comp.angleD), comp.isConcyclic ? 'ok' : 'warn');
+    if (comp.isDegenerate) {
+      fText = L === 'en'
+        ? 'Degenerate: D lies on line AC (not a quadrilateral)'
+        : '退化：D 落喺直線 AC 上（非四邊形）';
+    } else {
+      fText = comp.testMode === 'opp_supp'
+        ? (L === 'en' ? `∠B + ∠D = ${formatAngle(comp.oppSum)}  (Concyclic iff 180°)` : `∠B + ∠D = ${formatAngle(comp.oppSum)}（等於 180° 即共圓）`)
+        : (L === 'en' ? `|∠D − ∠B| = ${formatAngle(comp.sameSideDiff)}  (Concyclic iff 0°)` : `|∠D − ∠B| = ${formatAngle(comp.sameSideDiff)}（等於 0° 即共圓）`);
+    }
+    syncSliderControl('rng-od', clamp(comp.distOD, 1.5, 8.5).toFixed(2), 'val-od', formatNum(comp.distOD));
     syncSliderControl('rng-dang', Math.round(dAng), 'val-dang', formatAngle(dAng, 0));
   } else if (s === 'rad') {
     mHtml =
@@ -927,9 +983,9 @@ function updateReadoutsAndValues(comp) {
       metricHtml('P (°)', formatAngle(comp.pDeg, 0)) +
       metricHtml(tUi(L, 'lblPrecision'), PRECISION_POLICY.internal);
     fText = L === 'en' ? 'OP ⊥ tangent  ⇒  ∠OPT = 90°  (∀ P on circle)' : 'OP ⊥ 切線  ⇒  ∠OPT = 90°（任何圓周點 P）';
-    syncSliderControl('rng-pdeg', Math.round(wrapDeg360(state.pDeg)), 'val-pdeg', formatAngle(state.pDeg, 0));
+    syncSliderControl('rng-pdeg', Math.round(wrapDeg360(comp.pDeg)), 'val-pdeg', formatAngle(comp.pDeg, 0));
   } else if (s === 'kite') {
-    const kAng = wrapDeg360((Math.atan2(state.ky, state.kx) * 180) / Math.PI);
+    const kAng = wrapDeg360((Math.atan2(comp.K.y, comp.K.x) * 180) / Math.PI);
     mHtml =
       metricHtml('KA', formatNum(comp.lenKA), 'ok') +
       metricHtml('KB', formatNum(comp.lenKB), 'ok') +
@@ -946,7 +1002,7 @@ function updateReadoutsAndValues(comp) {
       metricHtml(tUi(L, 'lblDiff'), formatAngle(comp.isAtLimit ? comp.theoremErrDeg : comp.limitErrDeg));
     fText = getAltFormulaText(comp);
     syncSliderControl('rng-limitt', state.limitT, 'val-limitt', state.limitT.toFixed(2));
-    syncSliderControl('rng-rdeg', Math.round(wrapDeg360(state.rDeg)), 'val-rdeg', formatAngle(state.rDeg, 0));
+    syncSliderControl('rng-rdeg', Math.round(wrapDeg360(comp.rDeg)), 'val-rdeg', formatAngle(comp.rDeg, 0));
     const btnR = document.getElementById('btn-side-r');
     const btnL = document.getElementById('btn-side-l');
     const btnPlay = document.getElementById('btn-play-limit');
@@ -1229,7 +1285,7 @@ canvas.addEventListener('pointerdown', (e) => {
 canvas.addEventListener('pointermove', (e) => {
   if (!activeHandle || !lastLayout) return;
   const { wx, wy } = pointerToWorld(e);
-  const ang = angleFromOriginDeg({ x: wx, y: wy });
+  const ang = snapCircleDeg(angleFromOriginDeg({ x: wx, y: wy }));
   state.activePreset = null;
 
   if (state.sub === 'perp') {
@@ -1269,9 +1325,24 @@ canvas.addEventListener('pointermove', (e) => {
 
 const endDrag = (e) => {
   if (!activeHandle) return;
+  const releasedHandle = activeHandle;
   activeHandle = null;
   canvas.classList.remove('dragging');
   try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+  if (
+    e.type === 'pointerup' &&
+    releasedHandle === 'D' &&
+    state.sub === 'concyclic' &&
+    lastComputed &&
+    !lastComputed.isDegenerate &&
+    Math.abs(lastComputed.distOD - lastComputed.r) <= 0.25
+  ) {
+    state.dx = lastComputed.snapD.x;
+    state.dy = lastComputed.snapD.y;
+    markExplored();
+    drawLiveUpdate();
+    return;
+  }
   markExplored();
   drawCanvasOnly();
 };

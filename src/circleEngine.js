@@ -8,7 +8,7 @@ export const PRECISION_POLICY = Object.freeze({
   angleDp: 1,
   lengthDp: 2,
   tolDeg: 1.5,
-  concyclicTolRatio: 0.08,
+  concyclicTolRatio: 0.001,
   eps: 1e-9,
 });
 
@@ -82,19 +82,51 @@ export function clamp(v, lo, hi) {
 }
 
 export function clampAwayFrom(deg, blockedDegs, minSepDeg = 8) {
-  let out = normDeg(deg);
-  for (let iter = 0; iter < 4; iter++) {
-    let adjusted = false;
-    for (const blk of blockedDegs) {
-      const d = signedAngleDiffDeg(blk, out);
-      if (Math.abs(d) < minSepDeg) {
-        out = normDeg(blk + (d >= 0 ? minSepDeg : -minSepDeg));
-        adjusted = true;
-      }
+  const target = normDeg(deg);
+  const raw = (blockedDegs || []).map(normDeg).sort((a, b) => a - b);
+  const blocked = [];
+  for (const b of raw) {
+    if (blocked.length === 0 || Math.abs(signedAngleDiffDeg(blocked[blocked.length - 1], b)) > 1e-9) {
+      blocked.push(b);
     }
-    if (!adjusted) break;
   }
-  return out;
+  if (blocked.length > 1 && Math.abs(signedAngleDiffDeg(blocked[blocked.length - 1], blocked[0])) <= 1e-9) {
+    blocked.pop();
+  }
+  if (blocked.length === 0) return target;
+  if (blocked.every((b) => Math.abs(signedAngleDiffDeg(b, target)) >= minSepDeg - 1e-9)) {
+    return target;
+  }
+
+  const n = blocked.length;
+  const candidates = [];
+  let maxGap = -1;
+  let maxGapMid = target;
+  for (let i = 0; i < n; i++) {
+    const b0 = blocked[i];
+    const b1 = blocked[(i + 1) % n];
+    const gap = n === 1 ? 360 : ccwSweepDeg(b0, b1);
+    if (gap > maxGap) {
+      maxGap = gap;
+      maxGapMid = normDeg(b0 + gap * 0.5);
+    }
+    if (gap >= 2 * minSepDeg - 1e-9) {
+      candidates.push(normDeg(b0 + minSepDeg));
+      candidates.push(normDeg(b1 - minSepDeg));
+    }
+  }
+  if (candidates.length === 0) return maxGapMid;
+
+  let best = candidates[0];
+  let bestDist = Math.abs(signedAngleDiffDeg(target, best));
+  for (let i = 1; i < candidates.length; i++) {
+    const d = Math.abs(signedAngleDiffDeg(target, candidates[i]));
+    if (d < bestDist) {
+      bestDist = d;
+      best = candidates[i];
+    }
+  }
+  return best;
 }
 
 export function formatAngle(val, dp = PRECISION_POLICY.angleDp) {
@@ -181,10 +213,11 @@ export function solveChordPerp({
   const distAF = dist(A, F);
   const distFB = dist(F, B);
   const distPF = footInfo.dist;
-  const isThroughCentre = dist(P, O) <= 0.08 * r;
+  const isThroughCentre = dist(P, O) < 0.005;
   const angleAtM = dist(P, M) > 1e-6 ? angleAtVertexDeg(M, P, A) : 90;
   const isPerp = Math.abs(angleAtM - 90) <= PRECISION_POLICY.tolDeg;
-  const isBisected = Math.abs(distAF - distFB) <= 0.06 * r;
+  const isBisected = Math.abs(distAF - distFB) < 0.005;
+  const footOnSegment = footInfo.t >= -1e-6 && footInfo.t <= 1 + 1e-6;
   const pythLHS = r * r;
   const pythRHS = distOM * distOM + (chordLen / 2) * (chordLen / 2);
 
@@ -199,6 +232,8 @@ export function solveChordPerp({
     M,
     P,
     F,
+    footT: footInfo.t,
+    footOnSegment,
     offCentre: Boolean(offCentre),
     isThroughCentre,
     chordLen,
@@ -227,13 +262,12 @@ export function solveEqualChords({
 } = {}) {
   const aDeg = normDeg(chordA);
   let bDeg = normDeg(chordB);
-  const abArc = Math.max(30, Math.min(176, ccwSweepDeg(aDeg, bDeg) <= 180 ? ccwSweepDeg(aDeg, bDeg) : 360 - ccwSweepDeg(aDeg, bDeg)));
-  // Keep original direction if valid
   if (Math.abs(signedAngleDiffDeg(aDeg, bDeg)) < 30) {
     bDeg = normDeg(aDeg + 30);
   }
+  const abArc = Math.abs(signedAngleDiffDeg(aDeg, bDeg));
   const cDeg = normDeg(chordC);
-  const effSpan = lockEqual ? Math.abs(signedAngleDiffDeg(aDeg, bDeg)) : clamp(spanDeg, 30, 176);
+  const effSpan = lockEqual ? abArc : clamp(spanDeg, 30, 180);
   const dDeg = normDeg(cDeg + effSpan);
 
   const O = { x: 0, y: 0 };
@@ -248,8 +282,8 @@ export function solveEqualChords({
   const lenCD = dist(C, D);
   const d1 = dist(O, M1);
   const d2 = dist(O, M2);
-  const chordsEqual = Math.abs(lenAB - lenCD) <= 0.08 * r;
-  const equidistant = Math.abs(d1 - d2) <= 0.06 * r;
+  const chordsEqual = Boolean(lockEqual) || (Math.abs(lenAB - lenCD) < 0.005 && Math.abs(d1 - d2) < 0.005);
+  const equidistant = chordsEqual;
 
   return {
     kind: 'equal',
@@ -314,11 +348,13 @@ export function solveCentreAngle({
   const co = { x: O.x - C.x, y: O.y - C.y };
   const crAO = cross2(ca, co);
   const crOB = cross2(co, cb);
-  const oStrictlyInside = crAO * crOB > 0 && Math.abs(centralDeg - 180) > 1.5 && centralDeg < 180;
+  const isSemi = Math.abs(centralDeg - 180) <= 0.05;
+  const isReflex = centralDeg > 180 + 0.05;
+  const oStrictlyInside = crAO * crOB > 0 && !isSemi && !isReflex;
 
   let shapeKind = 'arrow';
-  if (Math.abs(centralDeg - 180) <= PRECISION_POLICY.tolDeg) shapeKind = 'semicircle';
-  else if (centralDeg > 180 + PRECISION_POLICY.tolDeg) shapeKind = 'reflex';
+  if (isSemi) shapeKind = 'semicircle';
+  else if (isReflex) shapeKind = 'reflex';
   else if (!oStrictlyInside) shapeKind = 'overlap';
 
   return {
@@ -335,7 +371,7 @@ export function solveCentreAngle({
     subtSweep,
     centralDeg,
     inscribedDeg,
-    isReflex: centralDeg > 180 + PRECISION_POLICY.tolDeg,
+    isReflex,
     identityErr,
     shapeKind,
   };
@@ -464,7 +500,7 @@ export function solveCyclicQuad({
     const interiorAOC = angleAtVertexDeg(O, A, C); // always <= 180
     const reflexAOC = 360 - interiorAOC;
     const sumOB = angleB + interiorAOC;
-    const isCoincident180 = Math.abs(sumOB - 180) <= PRECISION_POLICY.tolDeg;
+    const isCoincident180 = Math.abs(sumOB - 180) < 0.05;
 
     return {
       kind: 'opp',
@@ -603,11 +639,18 @@ export function solveCyclicExt({
   const intAdjBCD = angleAtVertexDeg(C, B, D);
   const extAngleDCE = angleAtVertexDeg(C, D, E);
   const errDeg = Math.abs(extAngleDCE - intOppAngleBAD);
+  const vertexKeys = ordered.map((o) => o.name);
+  const degByKey = Object.fromEntries(ordered.map((o) => [o.name, o.deg]));
+  const [v0, v1, v2, v3] = vertexKeys;
 
   return {
     kind: 'ext',
     r,
-    vertexKeys: ordered.map((o) => o.name),
+    vertexKeys,
+    degByKey,
+    extName: `${v3}${v2}E`,
+    oppName: `${v1}${v0}${v3}`,
+    adjName: `${v1}${v2}${v3}`,
     aDeg: ordered[0].deg,
     bDeg: ordered[1].deg,
     cDeg: ordered[2].deg,
@@ -649,20 +692,23 @@ export function solveConcyclicTest({
   const distOD = dist(O, D);
   const radialErr = Math.abs(distOD - r);
   const tol = r * PRECISION_POLICY.concyclicTolRatio;
-  const isConcyclic = radialErr <= tol;
 
   // Determine whether D lies on same side of chord AC as B
   const ac = { x: C.x - A.x, y: C.y - A.y };
+  const lenAC = dist(A, C) || 1;
   const sideB = cross2(ac, { x: B.x - A.x, y: B.y - A.y });
   const sideD = cross2(ac, { x: D.x - A.x, y: D.y - A.y });
+  const perpDistAC = Math.abs(sideD) / lenAC;
+  const isDegenerate = dist(D, A) < 0.35 || dist(D, C) < 0.35 || perpDistAC < 0.12;
   const sameSideAsB = sideB * sideD > 0;
+  const isConcyclic = !isDegenerate && radialErr <= tol;
 
   const angleB = angleAtVertexDeg(B, A, C);
   const angleD = angleAtVertexDeg(D, A, C);
   const oppSum = angleB + angleD;
   const sameSideDiff = Math.abs(angleD - angleB);
-  const testMode = sameSideAsB ? 'same_segment' : 'opp_supp';
-  const position = isConcyclic ? 'on' : distOD < r ? 'inside' : 'outside';
+  const testMode = isDegenerate ? 'degenerate' : (sameSideAsB ? 'same_segment' : 'opp_supp');
+  const position = isDegenerate ? 'collinear' : (isConcyclic ? 'on' : distOD < r ? 'inside' : 'outside');
 
   // Exact snapped point on circle along ray OD
   const dAngle = distOD > 1e-6 ? angleFromOriginDeg(D) : 45;
@@ -686,6 +732,7 @@ export function solveConcyclicTest({
     distOD,
     radialErr,
     concyclicTol: tol,
+    isDegenerate,
     isConcyclic,
     position,
     testMode,
@@ -808,33 +855,48 @@ export function solveAltSegment({
   const T_L = { x: P.x + uTanCW.x * tanLen, y: P.y + uTanCW.y * tanLen };
   const T_R = { x: P.x + uTanCCW.x * tanLen, y: P.y + uTanCCW.y * tanLen };
 
-  // Right side: chord PQ vs T_R equals ∠PRQ
-  const tanChordRight = angleAtVertexDeg(P, T_R, Q);
+  // Orientation-adaptive alternate segment pairing:
+  // If P -> Q -> R is CCW, chord PQ faces R across the CCW tangent (T_R) and chord PR faces Q across T_L.
+  // If P -> R -> Q is CCW (e.g. Q dragged past R), the tangent sides swap automatically!
+  const isCCW_PQR = ccwSweepDeg(P_deg, Q_deg) < ccwSweepDeg(P_deg, R_deg);
+
+  // Chord PQ pair (side === 'right' -> chord PQ vs ∠PRQ)
+  const tanSidePQ = isCCW_PQR ? 'right' : 'left';
+  const tanRayPQ = isCCW_PQR ? T_R : T_L;
+  const tanChordRight = angleAtVertexDeg(P, tanRayPQ, Q);
   const altAngleRight = angleAtVertexDeg(R, P, Q);
-  // Left side: chord PR vs T_L equals ∠PQR
-  const tanChordLeft = angleAtVertexDeg(P, T_L, R);
+
+  // Chord PR pair (side === 'left' -> chord PR vs ∠PQR)
+  const tanSidePR = isCCW_PQR ? 'left' : 'right';
+  const tanRayPR = isCCW_PQR ? T_L : T_R;
+  const tanChordLeft = angleAtVertexDeg(P, tanRayPR, R);
   const altAngleLeft = angleAtVertexDeg(Q, P, R);
 
   const effSide = side === 'left' ? 'left' : 'right';
+  const activeTanSide = effSide === 'right' ? tanSidePQ : tanSidePR;
   const tanChordDeg = effSide === 'right' ? tanChordRight : tanChordLeft;
   const altInscribedDeg = effSide === 'right' ? altAngleRight : altAngleLeft;
 
-  // Limit Proof: secant SP (S glides CW -> CCW toward P from pDeg - 54°)
-  // For cyclic quad S-P-Q-R (in CCW order), extending SP past P to E gives ∠EPQ === ∠SRQ!
-  // As t -> 1 (S -> P), ray PE -> tangent T_R, so ∠EPQ -> tanChordRight & ∠SRQ -> ∠PRQ!
-  const sMaxOffset = Math.min(54, ccwSweepDeg(R_deg, P_deg) * 0.48);
-  const sDeg = normDeg(P_deg - (1 - t) * sMaxOffset);
+  // Limit Proof for chord PQ vs ∠PRQ:
+  // Slide S along the open arc RP (excluding Q) toward P so SPQR (or SQPR) stays a simple cyclic quad!
+  const arcSpan = isCCW_PQR ? ccwSweepDeg(R_deg, P_deg) : ccwSweepDeg(P_deg, R_deg);
+  const sMaxOffset = Math.min(54, arcSpan * 0.48);
+  const sDeg = isCCW_PQR
+    ? normDeg(P_deg - (1 - t) * sMaxOffset)
+    : normDeg(P_deg + (1 - t) * sMaxOffset);
   const isAtLimit = t >= 0.999;
   const S = isAtLimit ? P : ptOnCircle(0, 0, r, sDeg);
 
-  let uSec = uTanCCW;
+  let uSec = isCCW_PQR ? uTanCCW : uTanCW;
   if (!isAtLimit) {
     const sp = { x: P.x - S.x, y: P.y - S.y };
     const m = Math.hypot(sp.x, sp.y) || 1;
     uSec = { x: sp.x / m, y: sp.y / m };
   }
   const E = { x: P.x + uSec.x * r * 1.12, y: P.y + uSec.y * r * 1.12 };
-  const S_back = isAtLimit ? T_L : { x: S.x - uSec.x * r * 0.35, y: S.y - uSec.y * r * 0.35 };
+  const S_back = isAtLimit
+    ? (isCCW_PQR ? T_L : T_R)
+    : { x: S.x - uSec.x * r * 0.35, y: S.y - uSec.y * r * 0.35 };
 
   const secantExtDeg = isAtLimit ? tanChordRight : angleAtVertexDeg(P, E, Q);
   const oppCyclicDeg = isAtLimit ? altAngleRight : angleAtVertexDeg(R, S, Q);
@@ -844,6 +906,8 @@ export function solveAltSegment({
     kind: 'alt',
     r,
     side: effSide,
+    isCCW_PQR,
+    activeTanSide,
     limitT: t,
     isAtLimit,
     pDeg: P_deg,

@@ -106,11 +106,12 @@ function drawBackground(ctx, w, h, pal) {
       ctx.stroke();
     }
     if (pal.marginLine) {
+      const mx = w >= 860 ? 80.5 : 24.5;
       ctx.strokeStyle = pal.marginLine;
       ctx.lineWidth = 1.4;
       ctx.beginPath();
-      ctx.moveTo(42.5, 0);
-      ctx.lineTo(42.5, h);
+      ctx.moveTo(mx, 0);
+      ctx.lineTo(mx, h);
       ctx.stroke();
     }
   } else {
@@ -245,8 +246,9 @@ function drawDragHandle(ctx, p, col, pal, isActive = false, pulse = 0) {
 }
 
 function drawRightAngle(ctx, v, uPt, wPt, sz, stroke, lw = 2.0) {
-  const ul = Math.hypot(uPt.x - v.x, uPt.y - v.y) || 1;
-  const wl = Math.hypot(wPt.x - v.x, wPt.y - v.y) || 1;
+  const ul = Math.hypot(uPt.x - v.x, uPt.y - v.y);
+  const wl = Math.hypot(wPt.x - v.x, wPt.y - v.y);
+  if (ul < 1e-3 || wl < 1e-3) return;
   const ux = ((uPt.x - v.x) / ul) * sz;
   const uy = ((uPt.y - v.y) / ul) * sz;
   const wx = ((wPt.x - v.x) / wl) * sz;
@@ -261,6 +263,14 @@ function drawRightAngle(ctx, v, uPt, wPt, sz, stroke, lw = 2.0) {
   ctx.lineJoin = 'round';
   ctx.stroke();
   ctx.restore();
+}
+
+function sepDp(a, b, baseDp = 2) {
+  if (!Number.isFinite(a) || !Number.isFinite(b) || Math.abs(a - b) < 1e-6) return baseDp;
+  for (let dp = baseDp; dp <= 4; dp++) {
+    if (a.toFixed(dp) !== b.toFixed(dp)) return dp;
+  }
+  return 4;
 }
 
 function drawTicks(ctx, p1, p2, count, len, stroke, lw = 2.0) {
@@ -409,8 +419,8 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
 
   const isNarrow = w < 760;
   const isShort = h < 260;
-  const topPad = isShort ? 36 : (hasTopBanner ? (isNarrow ? 80 : 60) : (isNarrow ? 50 : 44));
-  const botPad = isShort ? 38 : (isNarrow ? 56 : 62);
+  const topPad = isShort ? 28 : (hasTopBanner ? (isNarrow ? 80 : 60) : (isNarrow ? 50 : 44));
+  const botPad = isShort ? 30 : (isNarrow ? 56 : 62);
   const leftPad = hasMascot ? 78 : 18;
   const rightPad = hasFloatingTele ? 256 : 18;
   const availW = Math.max(150, w - leftPad - rightPad);
@@ -469,38 +479,85 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
     const P = toScreen(computed.P);
     const F = toScreen(computed.F);
     const col = pal.pink;
+    let deferredPerpPill = null;
 
     drawLine(ctx, O, A, hexAlpha(pal.gold, '55'), 1.5, [4, 4]);
     drawLine(ctx, O, B, hexAlpha(pal.gold, '55'), 1.5, [4, 4]);
     drawLine(ctx, A, B, pal.creamLine, 2.9);
 
     if (computed.offCentre) {
-      // Draw true O->M faint vs P->F coral warning
+      // Draw true O->M faint vs P->F warning / special case / centre return
       drawLine(ctx, O, M, hexAlpha(pal.mint, '66'), 1.6, [4, 4]);
       drawRightAngle(ctx, M, O, A, 10, hexAlpha(pal.mint, '88'), 1.6);
-      drawLine(ctx, P, F, pal.coral, 2.8, [], pal.isLight ? 0 : 6);
-      drawRightAngle(ctx, F, P, A, 12, pal.coral, 2.2);
-      drawDot(ctx, F, 4.5, pal.coral, pal.bg, 1.2);
-      drawDragHandle(ctx, P, pal.coral, pal, activeHandle === 'P', pulse);
+      if (!computed.footOnSegment) {
+        const extFrom = computed.footT < 0 ? A : B;
+        drawLine(ctx, extFrom, F, hexAlpha(pal.coral, 'aa'), 1.9, [5, 4]);
+      }
+      const pfCol = computed.isThroughCentre ? pal.mint : computed.isBisected ? pal.amber : pal.coral;
+      const refEnd = Math.hypot(A.x - F.x, A.y - F.y) >= Math.hypot(B.x - F.x, B.y - F.y) ? A : B;
+      drawLine(ctx, P, F, pfCol, 2.8, [], pal.isLight ? 0 : 6);
+      drawRightAngle(ctx, F, P, refEnd, 12, pfCol, 2.2);
+      drawDot(ctx, F, 4.5, pfCol, pal.bg, 1.2);
+      drawDragHandle(ctx, P, pfCol, pal, activeHandle === 'P', pulse);
       pushHandle('P', P, 'point');
-      drawVertexLabel(ctx, { x: P.x, y: P.y - 18 }, P.x, P.y, 'P', 2, pal.coral, pal, 13.5);
-      drawPill(
-        ctx,
-        F.x,
-        F.y + 26,
-        `AF=${formatNum(computed.distAF)} ${computed.isBisected ? '=' : '≠'} FB=${formatNum(computed.distFB)}`,
-        pal.warnInk,
-        pal.warnBg,
-        pal.warnBd,
-        11.2
-      );
-      topBanner = {
-        text: lang === 'en' ? 'Off centre: PF ⊥ AB does NOT bisect AB!' : '偏離圓心：PF ⊥ AB 唔會平分 AB！',
-        ink: pal.warnInk,
-        bg: pal.warnBg,
-        bd: pal.warnBd,
-        font: 11.8,
+      drawVertexLabel(ctx, { x: P.x, y: P.y - 18 }, P.x, P.y, 'P', 2, pfCol, pal, 13.5);
+      const dp = computed.isBisected ? 2 : sepDp(computed.distAF, computed.distFB, 2);
+      const pillFs = 11.2;
+      const pillText = `AF=${formatNum(computed.distAF, dp)} ${computed.isBisected ? '=' : '≠'} FB=${formatNum(computed.distFB, dp)}`;
+      ctx.save();
+      ctx.font = `800 ${pillFs}px "PingFang HK", "Noto Sans HK", ui-monospace, Menlo, monospace`;
+      const halfW = ctx.measureText(pillText).width / 2 + 7;
+      ctx.restore();
+      const halfH = pillFs / 2 + 3.5;
+      let pillX = F.x;
+      let pillY = F.y + 26;
+      if (!computed.footOnSegment) {
+        const extDx = F.x - M.x;
+        const extDy = F.y - M.y;
+        const extLen = Math.hypot(extDx, extDy) || 1;
+        const ex = extDx / extLen;
+        const ey = extDy / extLen;
+        const push = Math.abs(ex) * (halfW + 14) + Math.abs(ey) * (halfH + 18);
+        pillX = F.x + ex * push;
+        pillY = F.y + ey * push;
+      }
+      pillX = clamp(pillX, leftPad + halfW + 8, w - rightPad - halfW - 8);
+      pillY = clamp(pillY, topPad + halfH + 10, h - botPad - halfH - 10);
+      deferredPerpPill = {
+        x: pillX,
+        y: pillY,
+        text: pillText,
+        fg: computed.isThroughCentre ? pal.okInk : computed.isBisected ? pal.ink : pal.warnInk,
+        bg: computed.isThroughCentre ? pal.okBg : computed.isBisected ? pal.pillBg : pal.warnBg,
+        bd: computed.isThroughCentre ? pal.okBd : computed.isBisected ? pal.amber : pal.warnBd,
+        fs: pillFs,
+        leaderCol: !computed.footOnSegment ? hexAlpha(pfCol, '88') : null,
       };
+      if (computed.isThroughCentre) {
+        topBanner = {
+          text: lang === 'en' ? 'P is at centre O: OM ⊥ AB bisects chord!' : 'P 回到圓心 O：OM ⊥ AB 平分弦！',
+          ink: pal.okInk,
+          bg: pal.okBg,
+          bd: pal.okBd,
+          font: 11.8,
+        };
+      } else if (computed.isBisected) {
+        topBanner = {
+          text: lang === 'en' ? 'Special case: P on perp. bisector (line PF passes through O) ⇒ AF = FB' : '特例：P 落在 AB 垂直平分線上（直線 PF 過 O）⇒ AF = FB',
+          ink: pal.ink,
+          bg: pal.pillBg,
+          bd: pal.amber,
+          font: 11.2,
+        };
+      } else {
+        topBanner = {
+          text: lang === 'en' ? 'Off centre: PF ⊥ AB does NOT bisect AB!' : '偏離圓心：PF ⊥ AB 唔會平分 AB！',
+          ink: pal.warnInk,
+          bg: pal.warnBg,
+          bd: pal.warnBd,
+          font: 11.8,
+        };
+      }
     } else {
       drawLine(ctx, O, M, col, 2.8, [], pal.isLight ? 0 : 7);
       drawRightAngle(ctx, M, O, A, 13, col, 2.2);
@@ -520,6 +577,21 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
     pushHandle('B', B, 'circle');
     drawVertexLabel(ctx, A, cx, cy, 'A', 21, pal.ink, pal);
     drawVertexLabel(ctx, B, cx, cy, 'B', 21, pal.ink, pal);
+    if (deferredPerpPill) {
+      if (deferredPerpPill.leaderCol) {
+        drawLine(ctx, F, { x: deferredPerpPill.x, y: deferredPerpPill.y }, deferredPerpPill.leaderCol, 1.1, [3, 3]);
+      }
+      drawPill(
+        ctx,
+        deferredPerpPill.x,
+        deferredPerpPill.y,
+        deferredPerpPill.text,
+        deferredPerpPill.fg,
+        deferredPerpPill.bg,
+        deferredPerpPill.bd,
+        deferredPerpPill.fs
+      );
+    }
   } else if (sub === 'equal') {
     const A = toScreen(computed.A);
     const B = toScreen(computed.B);
@@ -529,6 +601,8 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
     const M2 = toScreen(computed.M2);
     const c1 = pal.pink;
     const c2 = computed.chordsEqual ? pal.mint : pal.amber;
+    const lenDp = computed.chordsEqual ? 2 : sepDp(computed.lenAB, computed.lenCD, 2);
+    const dDp = computed.chordsEqual ? 2 : sepDp(computed.d1, computed.d2, 2);
 
     drawLine(ctx, A, B, c1, 2.9, [], pal.isLight ? 0 : 6);
     drawLine(ctx, C, D, c2, 2.9, [], pal.isLight ? 0 : 6);
@@ -542,8 +616,8 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
     }
     drawDot(ctx, M1, 3.8, c1);
     drawDot(ctx, M2, 3.8, c2);
-    drawPill(ctx, (O.x + M1.x) / 2, (O.y + M1.y) / 2, `d₁=${formatNum(computed.d1)}`, c1, pal.pillBg, c1, 11);
-    drawPill(ctx, (O.x + M2.x) / 2, (O.y + M2.y) / 2, `d₂=${formatNum(computed.d2)}`, c2, pal.pillBg, c2, 11);
+    drawPill(ctx, (O.x + M1.x) / 2, (O.y + M1.y) / 2, `d₁=${formatNum(computed.d1, dDp)}`, c1, pal.pillBg, c1, 11);
+    drawPill(ctx, (O.x + M2.x) / 2, (O.y + M2.y) / 2, `d₂=${formatNum(computed.d2, dDp)}`, c2, pal.pillBg, c2, 11);
 
     drawDragHandle(ctx, A, c1, pal, activeHandle === 'A', pulse);
     drawDragHandle(ctx, B, c1, pal, activeHandle === 'B', pulse);
@@ -561,8 +635,8 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
 
     topBanner = {
       text: computed.chordsEqual
-        ? (lang === 'en' ? `AB = CD (${formatNum(computed.lenAB)}) ⇒ d₁ = d₂` : `等弦 AB = CD (${formatNum(computed.lenAB)}) ⇒ d₁ = d₂`)
-        : (lang === 'en' ? `AB=${formatNum(computed.lenAB)} vs CD=${formatNum(computed.lenCD)} (closer = longer!)` : `AB=${formatNum(computed.lenAB)} ≠ CD=${formatNum(computed.lenCD)}（愈近圓心愈長！）`),
+        ? (lang === 'en' ? `AB = CD (${formatNum(computed.lenAB, lenDp)}) ⇒ d₁ = d₂` : `等弦 AB = CD (${formatNum(computed.lenAB, lenDp)}) ⇒ d₁ = d₂`)
+        : (lang === 'en' ? `AB=${formatNum(computed.lenAB, lenDp)} vs CD=${formatNum(computed.lenCD, lenDp)} (closer = longer!)` : `AB=${formatNum(computed.lenAB, lenDp)} ≠ CD=${formatNum(computed.lenCD, lenDp)}（愈近圓心愈長！）`),
       ink: computed.chordsEqual ? pal.okInk : pal.ink,
       bg: computed.chordsEqual ? pal.okBg : pal.pillBg,
       bd: computed.chordsEqual ? pal.okBd : pal.amber,
@@ -597,9 +671,9 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
     const midORad = degToRad(sStartO + sSweepO / 2);
     const lblODist = isCompact ? Math.min(34, R * 0.50) : 52;
     const lblOPos = { x: O.x + Math.cos(midORad) * lblODist, y: O.y - Math.sin(midORad) * lblODist };
-    const pillFs = isCompact ? 10.5 : 13.5;
+    const pillFs = isCompact ? 9.8 : 13.5;
 
-    drawPill(ctx, lblCPos.x, lblCPos.y, formatAngle(computed.inscribedDeg), pal.ink, pal.pillBg, col, pillFs, isCompact ? 5 : 7, isCompact ? 2.5 : 3.5);
+    drawPill(ctx, lblCPos.x, lblCPos.y, formatAngle(computed.inscribedDeg), pal.ink, pal.pillBg, col, pillFs, isCompact ? 4.5 : 7, isCompact ? 2 : 3.5);
     drawPill(
       ctx,
       lblOPos.x,
@@ -609,8 +683,8 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
       pal.pillBg,
       computed.isReflex ? pal.amber : col,
       pillFs,
-      isCompact ? 5 : 7,
-      isCompact ? 2.5 : 3.5
+      isCompact ? 4.5 : 7,
+      isCompact ? 2 : 3.5
     );
 
     drawDragHandle(ctx, A, pal.gold, pal, activeHandle === 'A', pulse);
@@ -620,7 +694,7 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
     pushHandle('B', B, 'circle');
     pushHandle('C', C, 'circle');
 
-    drawVertexLabel(ctx, { x: O.x + (isCompact ? 13 : 0), y: O.y - (isCompact ? 10 : 16) }, O.x, O.y, 'O', 2, pal.gold, pal, isCompact ? 11 : 12.5);
+    drawVertexLabel(ctx, { x: O.x + (isCompact ? 11 : 0), y: O.y - (isCompact ? 12 : 16) }, O.x, O.y, 'O', 2, pal.gold, pal, isCompact ? 11 : 12.5);
     drawVertexLabel(ctx, A, cx, cy, 'A', isCompact ? 16 : 21, pal.ink, pal, isCompact ? 12 : 14);
     drawVertexLabel(ctx, B, cx, cy, 'B', isCompact ? 16 : 21, pal.ink, pal, isCompact ? 12 : 14);
     drawVertexLabel(ctx, C, cx, cy, 'C', isCompact ? 15 : 21, pal.ink, pal, isCompact ? 12 : 14);
@@ -700,12 +774,16 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
       const A = toScreen(computed.A);
       const B = toScreen(computed.B);
       const C = toScreen(computed.C);
+      const isRefl = computed.subtSweep > 180;
 
-      drawArcStroke(ctx, cx, cy, R, computed.subtStart, computed.subtSweep, pal.coral, 4.0, pal.isLight ? 0 : 7);
+      drawArcStroke(ctx, cx, cy, R, computed.subtStart, computed.subtSweep, isRefl ? pal.amber : pal.coral, 4.0, pal.isLight ? 0 : 7);
       const sB = shortArcCCW(screenAngleDeg(B, A), screenAngleDeg(B, C));
       drawSectorScreen(ctx, B, 36, sB.start, sB.sweep, hexAlpha(pal.cyan, '34'), pal.cyan, 2.2);
       const sO = shortArcCCW(screenAngleDeg(O, A), screenAngleDeg(O, C));
-      drawSectorScreen(ctx, O, 32, sO.start, sO.sweep, hexAlpha(pal.coral, '38'), pal.coral, 2.2);
+      drawSectorScreen(ctx, O, 30, sO.start, sO.sweep, hexAlpha(pal.coral, isRefl ? '1c' : '38'), pal.coral, isRefl ? 1.5 : 2.2);
+      if (isRefl) {
+        drawSectorScreen(ctx, O, 36, computed.subtStart, computed.subtSweep, hexAlpha(pal.amber, '34'), pal.amber, 2.2);
+      }
 
       drawLine(ctx, A, B, pal.cyan, 2.8);
       drawLine(ctx, B, C, pal.cyan, 2.8);
@@ -715,7 +793,14 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
       const pB = bisectPoint(B, A, C, 54);
       const pO = bisectPoint(O, A, C, 48);
       drawPill(ctx, pB.x, pB.y, formatAngle(computed.angleB), pal.ink, pal.pillBg, pal.cyan, 13.5);
-      drawPill(ctx, pO.x, pO.y, formatAngle(computed.interiorAOC), pal.ink, pal.pillBg, pal.coral, 13.5);
+      if (isRefl) {
+        const midReflRad = degToRad(computed.subtStart + computed.subtSweep / 2);
+        const pRefl = { x: O.x + Math.cos(midReflRad) * 52, y: O.y - Math.sin(midReflRad) * 52 };
+        drawPill(ctx, pRefl.x, pRefl.y, `${lang === 'en' ? 'Refl. ' : '反角 '}${formatAngle(computed.reflexAOC)}`, pal.ink, pal.pillBg, pal.amber, 12.6);
+        drawPill(ctx, pO.x, pO.y, formatAngle(computed.interiorAOC), pal.dim, pal.pillBg, hexAlpha(pal.coral, 'aa'), 11.2);
+      } else {
+        drawPill(ctx, pO.x, pO.y, formatAngle(computed.interiorAOC), pal.ink, pal.pillBg, pal.coral, 13.5);
+      }
 
       topBanner = {
         text: computed.isCoincident180
@@ -814,10 +899,10 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
     pushHandle(vk[3], D, 'circle');
 
     drawDot(ctx, E, 4, col);
-    drawVertexLabel(ctx, A, cx, cy, 'A', 21, pal.ink, pal);
-    drawVertexLabel(ctx, B, cx, cy, 'B', 21, pal.ink, pal);
-    drawVertexLabel(ctx, C, cx, cy, 'C', 21, pal.ink, pal);
-    drawVertexLabel(ctx, D, cx, cy, 'D', 21, pal.ink, pal);
+    drawVertexLabel(ctx, A, cx, cy, vk[0], 21, pal.ink, pal);
+    drawVertexLabel(ctx, B, cx, cy, vk[1], 21, pal.ink, pal);
+    drawVertexLabel(ctx, C, cx, cy, vk[2], 21, pal.ink, pal);
+    drawVertexLabel(ctx, D, cx, cy, vk[3], 21, pal.ink, pal);
     drawVertexLabel(ctx, { x: E.x + 12, y: E.y + 4 }, C.x, C.y, 'E', 2, col, pal, 13.5);
   } else if (sub === 'concyclic') {
     /* ------------ STATION 3c: Converse Concyclic Lab ------------ */
@@ -825,7 +910,7 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
     const B = toScreen(computed.B);
     const C = toScreen(computed.C);
     const D = toScreen(computed.D);
-    const activeCol = computed.isConcyclic ? pal.mint : pal.amber;
+    const activeCol = computed.isDegenerate ? pal.coral : computed.isConcyclic ? pal.mint : pal.amber;
 
     if (computed.isConcyclic) {
       drawCircle(ctx, cx, cy, R, pal.mint, 3.6, pal.isLight ? 0 : 14);
@@ -835,27 +920,33 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
     drawLine(ctx, B, C, pal.cyan, 2.4);
     drawLine(ctx, C, D, activeCol, 2.5, computed.isConcyclic ? [] : [5, 4]);
     drawLine(ctx, D, A, activeCol, 2.5, computed.isConcyclic ? [] : [5, 4]);
-    if (computed.testMode === 'same_segment') {
+    if (computed.isDegenerate) {
+      drawLine(ctx, A, C, pal.coral, 2.2, [6, 4]);
+    } else if (computed.testMode === 'same_segment') {
       drawLine(ctx, A, C, hexAlpha(pal.gold, '55'), 1.8, [4, 4]);
     }
 
     const sB = shortArcCCW(screenAngleDeg(B, A), screenAngleDeg(B, C));
     drawSectorScreen(ctx, B, 30, sB.start, sB.sweep, hexAlpha(pal.cyan, '30'), pal.cyan, 2.0);
-    const sD = shortArcCCW(screenAngleDeg(D, A), screenAngleDeg(D, C));
-    drawSectorScreen(ctx, D, 30, sD.start, sD.sweep, hexAlpha(activeCol, '32'), activeCol, 2.0);
-
     const pB = bisectPoint(B, A, C, 46);
-    const pD = bisectPoint(D, A, C, 46);
     drawPill(ctx, pB.x, pB.y, formatAngle(computed.angleB), pal.ink, pal.pillBg, pal.cyan, 12.2);
-    drawPill(ctx, pD.x, pD.y, formatAngle(computed.angleD), pal.ink, pal.pillBg, activeCol, 12.2);
 
-    const bannerTxt = computed.isConcyclic
-      ? (lang === 'en'
-          ? (computed.testMode === 'opp_supp' ? '✓ CONCYCLIC! Opp. ∠s = 180° (Circle Unlocked)' : '✓ CONCYCLIC! Same-side ∠s equal')
-          : (computed.testMode === 'opp_supp' ? '✓ 四點共圓！對角相加 180°（外接圓發光）' : '✓ 四點共圓！同側圓周角相等'))
-      : (lang === 'en'
-          ? (computed.testMode === 'opp_supp' ? `Not concyclic · ∠B+∠D = ${formatAngle(computed.oppSum)} ≠ 180°` : `Not concyclic · |∠D−∠B| = ${formatAngle(computed.sameSideDiff)}`)
-          : (computed.testMode === 'opp_supp' ? `未共圓（D 喺圓${computed.position === 'inside' ? '內' : '外'}）· ∠B+∠D = ${formatAngle(computed.oppSum)}` : `未共圓 · 同側角差 ${formatAngle(computed.sameSideDiff)}`));
+    if (!computed.isDegenerate) {
+      const sD = shortArcCCW(screenAngleDeg(D, A), screenAngleDeg(D, C));
+      drawSectorScreen(ctx, D, 30, sD.start, sD.sweep, hexAlpha(activeCol, '32'), activeCol, 2.0);
+      const pD = bisectPoint(D, A, C, 46);
+      drawPill(ctx, pD.x, pD.y, formatAngle(computed.angleD), pal.ink, pal.pillBg, activeCol, 12.2);
+    }
+
+    const bannerTxt = computed.isDegenerate
+      ? (lang === 'en' ? '⚠ D lies on line AC (degenerate — not a quad)' : '⚠ D 落喺弦 AC 直線上（退化非四邊形）')
+      : computed.isConcyclic
+        ? (lang === 'en'
+            ? (computed.testMode === 'opp_supp' ? '✓ CONCYCLIC! Opp. ∠s = 180° (Circle Unlocked)' : '✓ CONCYCLIC! Same-side ∠s equal')
+            : (computed.testMode === 'opp_supp' ? '✓ 四點共圓！對角相加 180°（外接圓發光）' : '✓ 四點共圓！同側圓周角相等'))
+        : (lang === 'en'
+            ? (computed.testMode === 'opp_supp' ? `Not concyclic · ∠B+∠D = ${formatAngle(computed.oppSum)} ≠ 180°` : `Not concyclic · |∠D−∠B| = ${formatAngle(computed.sameSideDiff)}`)
+            : (computed.testMode === 'opp_supp' ? `未共圓（D 喺圓${computed.position === 'inside' ? '內' : '外'}）· ∠B+∠D = ${formatAngle(computed.oppSum)}` : `未共圓 · 同側角差 ${formatAngle(computed.sameSideDiff)}`));
 
     topBanner = {
       text: bannerTxt,
@@ -982,10 +1073,11 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
         font: 11.4,
       };
     } else {
-      // Exact Alternate Segment Theorem (Left or Right pair)
+      // Orientation-adaptive Alternate Segment Theorem (Chord PQ vs ∠R, or Chord PR vs ∠Q)
       const isRight = computed.side === 'right';
+      const tanIsRight = computed.activeTanSide === 'right';
       const chordEnd = isRight ? Q : Rpt;
-      const tanRay = isRight ? T_R : T_L;
+      const tanRay = tanIsRight ? T_R : T_L;
       const oppVert = isRight ? Rpt : Q;
       const adjVert = isRight ? Q : Rpt;
 
@@ -1002,7 +1094,7 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
       // Curved dashed jump arrow across chord toward alternate angle
       const startPt = bisectPoint(P, tanRay, chordEnd, 36);
       const endPt = bisectPoint(oppVert, P, chordEnd, 42);
-      const midX = (startPt.x + endPt.x) * 0.5 + (isRight ? 18 : -18);
+      const midX = (startPt.x + endPt.x) * 0.5 + (tanIsRight ? 18 : -18);
       const midY = (startPt.y + endPt.y) * 0.5 + 8;
       ctx.save();
       ctx.beginPath();
@@ -1090,7 +1182,7 @@ export function renderMiniTheorem(cv, n, col, theme = 'dark') {
   drawCircle(ctx, cx, cy, R, pal.circleSoft, 1.5, 0);
 
   if (n === 1) {
-    const A = sPt(cx, cy, R, 218), B = sPt(cx, cy, R, 322), C = sPt(cx, cy, R, 98);
+    const A = sPt(cx, cy, R, 215), B = sPt(cx, cy, R, 325), C = sPt(cx, cy, R, 98);
     const ac = shortArcCCW(screenAngleDeg(C, A), screenAngleDeg(C, B));
     drawSectorScreen(ctx, C, 12, ac.start, ac.sweep, hexAlpha(col, '33'), col, 1.2);
     const ao = shortArcCCW(screenAngleDeg(O, A), screenAngleDeg(O, B));
