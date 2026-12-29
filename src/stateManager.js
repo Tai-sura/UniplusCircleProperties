@@ -86,7 +86,7 @@ const NUMERIC_ALLOWLIST = {
   chordA: [0, 360],
   chordB: [0, 360],
   chordC: [0, 360],
-  spanDeg: [30, 176],
+  spanDeg: [30, 180],
   diamDeg: [0, 360],
   refX: [-3.2, 3.2],
   refY: [-3.2, 3.2],
