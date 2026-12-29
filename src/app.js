@@ -203,6 +203,7 @@ let tutorLastTs = 0;
 let lastTutorCue = null;
 let lastTourSnapEureka = false;
 let lastTourLimitEureka = false;
+let tourCompleteDismissed = false;
 let activeSliderId = null;
 let lastCtrlStructKey = '';
 let presetLang = '';
@@ -598,6 +599,7 @@ function renderChromeText() {
   updatePlayButtonUI();
   updateDemoProgressUI();
   syncAudioStatusChip();
+  syncTourCompleteBar();
 
   document.getElementById('ui-teacher-banner').textContent = tUi(L, 'teacherActive');
   document.getElementById('ui-disclaimer').textContent = tUi(L, 'disclaimerText');
@@ -1213,7 +1215,7 @@ function markExplored() {
   persist();
 }
 
-const STAGE_OBSTACLE_SELECTORS = ['#stage-tele', '.hud', '#tour-chapter-pill', '#stage-zoom', '#reason-bar', '.stage-scale'];
+const STAGE_OBSTACLE_SELECTORS = ['#stage-tele', '.hud', '#tour-chapter-pill', '#tour-complete-bar', '#stage-zoom', '#reason-bar', '.stage-scale'];
 
 function getStageDomObstacles() {
   const cr = canvas.getBoundingClientRect();
@@ -1241,6 +1243,7 @@ const DOM_OBS_KIND_MAP = {
   '#stage-tele': 'panel',
   '.hud': 'hud',
   '#tour-chapter-pill': 'ribbon',
+  '#tour-complete-bar': 'ribbon',
   '#stage-zoom': 'zoom',
   '#reason-bar': 'subtitle',
   '.stage-scale': 'scale',
@@ -1572,6 +1575,36 @@ function cancelTourRaf() {
   }
 }
 
+function syncTourCompleteBar() {
+  const bar = document.getElementById('tour-complete-bar');
+  if (!bar) return;
+  const L = state.lang;
+  const show = Boolean(state.tourActive && state.tourCompleted && !state.theatre && !tourCompleteDismissed);
+  bar.hidden = !show;
+  const badge = document.getElementById('tc-badge');
+  if (badge) badge.textContent = tUi(L, 'tourDoneTitle');
+  const bExplore = document.getElementById('btn-tc-explore');
+  if (bExplore) bExplore.textContent = tUi(L, 'tourDoneExplore');
+  const bTh = document.getElementById('btn-tc-theorems');
+  if (bTh) bTh.textContent = tUi(L, 'tourDoneTheorems');
+  const bQuiz = document.getElementById('btn-tc-quiz');
+  if (bQuiz) bQuiz.textContent = tUi(L, 'tourDoneQuiz');
+  const bReplay = document.getElementById('btn-tc-replay');
+  if (bReplay) bReplay.textContent = tUi(L, 'tourDoneReplay');
+  const bClose = document.getElementById('btn-tc-close');
+  if (bClose) bClose.setAttribute('aria-label', tUi(L, 'tourDoneCloseAria'));
+  bar.setAttribute('aria-label', tUi(L, 'tourDoneTitle'));
+  if (show) {
+    if (window.innerWidth >= 860) {
+      bar.style.bottom = '';
+    } else {
+      const rb = document.getElementById('reason-bar');
+      const rbH = rb ? rb.getBoundingClientRect().height : 58;
+      bar.style.bottom = `${Math.round(Math.max(66, rbH + 22))}px`;
+    }
+  }
+}
+
 function exitTour(restoreSnapshot = false) {
   cancelTourRaf();
   tourAudio.stop();
@@ -1582,6 +1615,7 @@ function exitTour(restoreSnapshot = false) {
   state.tourPaused = false;
   state.tourCompleted = false;
   state.demoPlaying = false;
+  tourCompleteDismissed = false;
   lastBeatIndex = -1;
   lastTourFrame = null;
   lastClauseKey = '';
@@ -1611,6 +1645,7 @@ function exitTour(restoreSnapshot = false) {
   }
   updatePlayButtonUI();
   syncAudioStatusChip();
+  syncTourCompleteBar();
   ensureTutorAnimLoop();
 }
 
@@ -1681,7 +1716,9 @@ function applyTourFrame(elapsedMs, forceFull = false) {
   if (chPill) {
     const cb = info.chapterBanner;
     if (cb && cb.visible && cb.alpha > 0.01) {
-      const txt = `${tUi(L, 'stationPrefix').replace('{n}', String(cb.stationIdx + 1))} · ${tUi(L, `station${cb.stationIdx}`)}`;
+      const txt = cb.bridgeKey
+        ? tUi(L, cb.bridgeKey)
+        : `${tUi(L, 'stationPrefix').replace('{n}', String(cb.stationIdx + 1))} · ${tUi(L, `station${cb.stationIdx}`)}`;
       if (chPill.textContent !== txt) chPill.textContent = txt;
       chPill.style.opacity = cb.alpha.toFixed(3);
       chPill.hidden = false;
@@ -1718,6 +1755,7 @@ function applyTourFrame(elapsedMs, forceFull = false) {
     lastTourLimitEureka = true;
     tutor.triggerEureka(2.0);
   }
+  syncTourCompleteBar();
   if (state.tourPaused || state.tourCompleted) {
     ensureTutorAnimLoop();
   }
@@ -1734,6 +1772,7 @@ function completeTour() {
   state.tourPaused = true;
   state.tourCompleted = true;
   state.demoPlaying = false;
+  tourCompleteDismissed = false;
   applyTourFrame(totalMs, false);
   updatePlayButtonUI();
   updateDemoProgressUI();
@@ -1831,6 +1870,7 @@ function startOrToggleTour({ fromStation = null, forceStart = false } = {}) {
     waitFrozenSince = 0;
     lastTourSnapEureka = false;
     lastTourLimitEureka = false;
+    tourCompleteDismissed = false;
     tutor.resetBubble();
     tutor.requestStage('fly-in', { forceAuto: true });
     applyTourFrame(startMs, true);
@@ -1847,6 +1887,7 @@ function startOrToggleTour({ fromStation = null, forceStart = false } = {}) {
     waitFrozenSince = 0;
     lastTourSnapEureka = false;
     lastTourLimitEureka = false;
+    tourCompleteDismissed = false;
     tutor.resetBubble();
     tutor.requestStage('fly-in', { forceAuto: true });
     applyTourFrame(0, true);
@@ -1897,6 +1938,7 @@ function seekTourToMs(targetMs, { autoPlayAudio = false } = {}) {
   const totalMs = getTotalTourMs(L);
   const clamped = clamp(Number(targetMs) || 0, 0, totalMs);
   state.tourCompleted = clamped >= totalMs - 20;
+  if (state.tourCompleted) tourCompleteDismissed = false;
   lastBeatIndex = -1;
   applyTourFrame(clamped, true);
   if (autoPlayAudio && !state.tourCompleted) {
@@ -2703,6 +2745,28 @@ document.getElementById('btn-tutor-close').onclick = (e) => {
   tutor.resetBubble();
   drawCanvasOnly();
 };
+document.getElementById('btn-tc-explore').onclick = () => {
+  exitTour(false);
+  drawAll();
+};
+document.getElementById('btn-tc-theorems').onclick = () => {
+  tourCompleteDismissed = true;
+  syncTourCompleteBar();
+  openCheatSheet(true);
+};
+document.getElementById('btn-tc-quiz').onclick = () => {
+  tourCompleteDismissed = true;
+  syncTourCompleteBar();
+  openQuiz(true, 'speedrun');
+};
+document.getElementById('btn-tc-replay').onclick = () => {
+  tourCompleteDismissed = false;
+  startOrToggleTour({ fromStation: 0, forceStart: true });
+};
+document.getElementById('btn-tc-close').onclick = () => {
+  tourCompleteDismissed = true;
+  syncTourCompleteBar();
+};
 document.getElementById('btn-theatre').onclick = () => { state.theatre = !state.theatre; setOptionsOpen(false); drawAll(); };
 document.getElementById('btn-theatre-exit').onclick = () => { state.theatre = false; drawAll(); };
 document.getElementById('btn-theme').onclick = () => {
@@ -2865,6 +2929,7 @@ document.addEventListener('keydown', (e) => {
     else if (document.getElementById('drawer-panel').classList.contains('open')) openDrawer(false);
     else if (tutor.isBubbleOpen()) { tutor.resetBubble(); drawCanvasOnly(); }
     else if (state.theatre) { state.theatre = false; drawAll(); }
+    else if (state.tourActive && state.tourCompleted && !tourCompleteDismissed) { tourCompleteDismissed = true; syncTourCompleteBar(); }
     else if (state.tourActive) { exitTour(true); drawAll(); }
     return;
   }
@@ -3001,6 +3066,8 @@ window.__sim = {
     kpiPulse: lastTourFrame.kpiPulse,
     chapterVisible: Boolean(lastTourFrame.chapterBanner?.visible && lastTourFrame.chapterBanner.alpha > 0.01),
     mascotMood: lastTourFrame.mascotMood,
+    stationBridge: lastTourFrame.stationBridge,
+    completeBarVisible: !Boolean(document.getElementById('tour-complete-bar')?.hidden),
   } : null),
   openCheatSheet: (on) => openCheatSheet(Boolean(on)),
   openQuiz: (on, tab) => openQuiz(Boolean(on), tab),

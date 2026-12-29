@@ -872,12 +872,173 @@ function drawAnimatedJumpComet(ctx, startPt, ctrlPt, endPt, col, progress, reduc
   ctx.restore();
 }
 
+function smoothstepLocal(u) {
+  const x = clamp01Local(u);
+  return x * x * (3 - 2 * x);
+}
+
+function ptOnScreenRim(cx, cy, R, deg) {
+  const rad = degToRad(deg);
+  return { x: cx + R * Math.cos(rad), y: cy - R * Math.sin(rad) };
+}
+
+function lerpAngleShortest(a0, a1, t) {
+  const diff = ((((a1 - a0) % 360) + 540) % 360) - 180;
+  return a0 + diff * t;
+}
+
+function drawFlashingTriangle(ctx, p1, p2, p3, col, pal, flash, lw = 3.4, reducedMotion = false) {
+  if (!p1 || !p2 || !p3) return;
+  const f = reducedMotion ? 0.68 : clamp01Local(flash);
+  const fillAlpha = pal.isLight ? (0.16 + 0.30 * f) : (0.14 + 0.28 * f);
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(p1.x, p1.y);
+  ctx.lineTo(p2.x, p2.y);
+  ctx.lineTo(p3.x, p3.y);
+  ctx.closePath();
+  ctx.globalAlpha = fillAlpha;
+  ctx.fillStyle = col;
+  ctx.fill();
+
+  if (!reducedMotion && f > 0.15) {
+    ctx.globalAlpha = 0.24 * f;
+    ctx.strokeStyle = col;
+    ctx.lineWidth = lw + 5;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+  }
+
+  ctx.globalAlpha = 0.72 + 0.28 * f;
+  ctx.strokeStyle = col;
+  ctx.lineWidth = lw + (reducedMotion ? 0.4 : 1.8 * f);
+  ctx.lineJoin = 'round';
+  if (!pal.isLight && f > 0.2) {
+    ctx.shadowColor = col;
+    ctx.shadowBlur = 8 + 10 * f;
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawFlashingSector(ctx, v, r, startDeg, sweepDeg, col, pal, flash, lw = 2.6) {
+  if (!v || r <= 1) return;
+  const f = clamp01Local(flash);
+  const sRad = -degToRad(startDeg);
+  const eRad = -degToRad(startDeg + sweepDeg);
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(v.x, v.y);
+  ctx.arc(v.x, v.y, r, sRad, eRad, true);
+  ctx.closePath();
+  ctx.globalAlpha = 0.16 + 0.26 * f;
+  ctx.fillStyle = col;
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(v.x, v.y, r, sRad, eRad, true);
+  ctx.globalAlpha = 0.72 + 0.28 * f;
+  ctx.strokeStyle = col;
+  ctx.lineWidth = lw + 1.4 * f;
+  if (!pal.isLight && f > 0.2) {
+    ctx.shadowColor = col;
+    ctx.shadowBlur = 6 + 8 * f;
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawExcludedHollowDot(ctx, pt, r, col, pal, flash) {
+  if (!pt) return;
+  const f = clamp01Local(flash);
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(pt.x, pt.y, r + 4.5 + 3.5 * f, 0, Math.PI * 2);
+  ctx.strokeStyle = col;
+  ctx.globalAlpha = 0.22 + 0.34 * f;
+  ctx.lineWidth = 2.2;
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+  ctx.beginPath();
+  ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
+  ctx.fillStyle = pal.bg;
+  ctx.fill();
+  ctx.strokeStyle = col;
+  ctx.lineWidth = 2.8 + 0.8 * f;
+  ctx.stroke();
+  ctx.restore();
+}
+
 function drawTourDirectorOverlays(ctx, sub, computed, layoutCtx, tourCue, reducedMotion) {
-  if (!tourCue || !Array.isArray(tourCue.activeEffects) || tourCue.activeEffects.length === 0) return;
+  if (!tourCue) return;
+  const hasFx = Array.isArray(tourCue.activeEffects) && tourCue.activeEffects.length > 0;
+  const hasBridge = Boolean(tourCue.stationBridge && tourCue.stationBridge.active);
+  if (!hasFx && !hasBridge) return;
   const { toScreen, cx, cy, R, pal, pulse, isCompact } = layoutCtx;
   const O = toScreen(computed.O || { x: 0, y: 0 });
   const prevP = tourCue.prevParams || {};
   const phase = pulse * 0.85;
+
+  // Station-boundary morph ghost overlays (0.7s zero-audio story transitions)
+  if (hasBridge && !reducedMotion) {
+    const br = tourCue.stationBridge;
+    const t = smoothstepLocal(br.progress);
+    const a = clamp01Local(br.alpha);
+    if (br.kind === 'chords_to_angles' && a > 0.02) {
+      const d1 = lerpAngleShortest(180, 215, t);
+      const d2 = lerpAngleShortest(0, 325, t);
+      const p1 = ptOnScreenRim(cx, cy, R, d1);
+      const p2 = ptOnScreenRim(cx, cy, R, d2);
+      ctx.save();
+      ctx.globalAlpha = 0.65 * a;
+      drawLine(ctx, O, p1, pal.gold, 4.0, [6, 4], pal.isLight ? 0 : 10);
+      drawLine(ctx, O, p2, pal.gold, 4.0, [6, 4], pal.isLight ? 0 : 10);
+      const arc = shortArcCCW(d1, d2);
+      drawArcStroke(ctx, cx, cy, R + 4, arc.start, arc.sweep, pal.gold, 4.0, pal.isLight ? 0 : 10);
+      drawDot(ctx, p1, 5.5, pal.gold, pal.bg, 1.4);
+      drawDot(ctx, p2, 5.5, pal.gold, pal.bg, 1.4);
+      ctx.restore();
+    } else if (br.kind === 'cross_to_cyclic' && a > 0.02) {
+      const fromAngs = [128, 218, 275, 322];
+      const toAngs = [148, 222, 322, 35];
+      const pts = fromAngs.map((fa, i) => ptOnScreenRim(cx, cy, R, lerpAngleShortest(fa, toAngs[i], t)));
+      ctx.save();
+      ctx.globalAlpha = 0.62 * a;
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+      ctx.closePath();
+      ctx.fillStyle = hexAlpha(pal.cyan, pal.isLight ? '28' : '24');
+      ctx.fill();
+      ctx.strokeStyle = pal.gold;
+      ctx.lineWidth = 3.0;
+      ctx.setLineDash([7, 5]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      for (const pt of pts) drawDot(ctx, pt, 5.2, pal.cyan, pal.bg, 1.4);
+      ctx.restore();
+    } else if (br.kind === 'concyclic_to_tangent' && a > 0.02) {
+      const deg = lerpAngleShortest(47, 0, t);
+      const pRim = ptOnScreenRim(cx, cy, R, deg);
+      const uR = normVec(pRim.x - cx, pRim.y - cy, 1, 0);
+      const uT = { x: -uR.y, y: uR.x };
+      const tanLen = 28 + 46 * t;
+      ctx.save();
+      ctx.globalAlpha = 0.68 * a;
+      drawArcStroke(ctx, cx, cy, R + 4, 0, 360 * (1 - t * 0.55), pal.mint, 3.2, pal.isLight ? 0 : 8);
+      drawLine(ctx, O, pRim, pal.violet, 3.2, [5, 4]);
+      drawLine(
+        ctx,
+        { x: pRim.x - uT.x * tanLen, y: pRim.y - uT.y * tanLen },
+        { x: pRim.x + uT.x * tanLen, y: pRim.y + uT.y * tanLen },
+        pal.gold,
+        3.2
+      );
+      drawDot(ctx, pRim, 6.5, pal.mint, pal.bg, 1.8);
+      ctx.restore();
+    }
+  }
+
+  if (!hasFx) return;
 
   const getPrevAngleDeg = (target) => {
     if (target === 'C') return prevP.cDeg;
@@ -906,7 +1067,7 @@ function drawTourDirectorOverlays(ctx, sub, computed, layoutCtx, tourCue, reduce
       const A = toScreen(computed.A);
       const B = toScreen(computed.B);
       const M = toScreen(computed.M);
-      if (u < 0.28) {
+      if (u < 0.26) {
         const arcT = reducedMotion ? 1 : clamp01Local(u / 0.22);
         drawArcStroke(ctx, cx, cy, R, 90, 360 * arcT, pal.gold, 3.8, pal.isLight ? 0 : 12);
         const rT = reducedMotion ? 1 : clamp01Local((u - 0.08) / 0.16);
@@ -915,43 +1076,49 @@ function drawTourDirectorOverlays(ctx, sub, computed, layoutCtx, tourCue, reduce
           drawLine(ctx, O, tip, pal.gold, 3.8, [], pal.isLight ? 0 : 10);
           if (rT < 1) drawDot(ctx, tip, 4.5, pal.gold, pal.bg, 1.2);
         }
-      } else if (u < 0.54) {
-        const chordT = reducedMotion ? 1 : clamp01Local((u - 0.26) / 0.12);
+      } else if (u < 0.48) {
+        const chordT = reducedMotion ? 1 : clamp01Local((u - 0.26) / 0.11);
         const bTip = { x: A.x + (B.x - A.x) * chordT, y: A.y + (B.y - A.y) * chordT };
         drawLine(ctx, A, bTip, pal.creamLine, 4.2, [], pal.isLight ? 0 : 9);
-        const dropT = reducedMotion ? 1 : clamp01Local((u - 0.34) / 0.14);
+        const dropT = reducedMotion ? 1 : clamp01Local((u - 0.33) / 0.13);
         if (dropT > 0.01) {
           const mTip = { x: O.x + (M.x - O.x) * dropT, y: O.y + (M.y - O.y) * dropT };
           drawLine(ctx, O, mTip, pal.pink, 4.2, [], pal.isLight ? 0 : 12);
           if (dropT < 1) drawDot(ctx, mTip, 5, pal.pink, pal.bg, 1.4);
           else drawPulseRing(ctx, M, 9, pal.pink, phase, reducedMotion, 2.5);
         }
-      } else if (u < 0.74) {
-        const pulseT = reducedMotion ? 0.5 : (u - 0.54) / 0.20;
+      } else if (u < 0.64) {
+        const pulseT = reducedMotion ? 0.5 : (u - 0.48) / 0.16;
         drawLine(ctx, A, M, pal.mint, 4.5, [], pal.isLight ? 0 : 10);
         drawLine(ctx, M, B, pal.mint, 4.5, [], pal.isLight ? 0 : 10);
         drawPulseRing(ctx, { x: (A.x + M.x) / 2, y: (A.y + M.y) / 2 }, 7, pal.mint, pulseT * 2, reducedMotion, 2.2);
         drawPulseRing(ctx, { x: (M.x + B.x) / 2, y: (M.y + B.y) / 2 }, 7, pal.mint, pulseT * 2, reducedMotion, 2.2);
       } else {
-        const triAlpha = reducedMotion ? 0.22 : (0.16 + 0.08 * Math.sin(phase * 4));
-        ctx.save();
-        ctx.beginPath();
-        ctx.moveTo(O.x, O.y);
-        ctx.lineTo(M.x, M.y);
-        ctx.lineTo(A.x, A.y);
-        ctx.closePath();
-        ctx.fillStyle = hexAlpha(pal.gold, pal.isLight ? '30' : '2c');
-        ctx.globalAlpha = clamp01Local(triAlpha * 4);
-        ctx.fill();
-        ctx.globalAlpha = 0.92;
-        ctx.strokeStyle = pal.gold;
-        ctx.lineWidth = 3.6;
-        if (!pal.isLight) {
-          ctx.shadowColor = pal.gold;
-          ctx.shadowBlur = 10;
+        // 3-4-5 △OMA spotlight: sequential edge chase (3 -> 4 -> 5) + breathing flash
+        const t345 = clamp01Local((u - 0.64) / 0.36);
+        const flash = reducedMotion ? 0.72 : (0.5 + 0.5 * Math.sin(phase * 7.5));
+        drawFlashingTriangle(ctx, O, M, A, pal.gold, pal, flash, 3.4, reducedMotion);
+        const omMid = { x: (O.x + M.x) / 2, y: (O.y + M.y) / 2 };
+        const amMid = { x: (A.x + M.x) / 2, y: (A.y + M.y) / 2 };
+        const oaMid = { x: (O.x + A.x) / 2, y: (O.y + A.y) / 2 };
+        if (t345 < 0.18) {
+          drawLine(ctx, O, M, pal.pink, 5.2, [], pal.isLight ? 0 : 12);
+          drawPulseRing(ctx, omMid, 9, pal.pink, phase, reducedMotion, 2.5);
+        } else if (t345 < 0.36) {
+          drawLine(ctx, O, M, pal.pink, 4.6, [], pal.isLight ? 0 : 9);
+          drawLine(ctx, A, M, pal.mint, 5.2, [], pal.isLight ? 0 : 12);
+          drawPulseRing(ctx, amMid, 9, pal.mint, phase, reducedMotion, 2.5);
+        } else if (t345 < 0.54) {
+          drawLine(ctx, O, M, pal.pink, 4.4, [], pal.isLight ? 0 : 8);
+          drawLine(ctx, A, M, pal.mint, 4.4, [], pal.isLight ? 0 : 8);
+          drawLine(ctx, O, A, pal.gold, 5.4, [], pal.isLight ? 0 : 14);
+          drawPulseRing(ctx, oaMid, 10, pal.gold, phase, reducedMotion, 2.6);
+        } else {
+          drawLine(ctx, O, M, pal.pink, 4.2 + 1.0 * flash, [], pal.isLight ? 0 : 9);
+          drawLine(ctx, A, M, pal.mint, 4.2 + 1.0 * flash, [], pal.isLight ? 0 : 9);
+          drawLine(ctx, O, A, pal.gold, 4.5 + 1.2 * flash, [], pal.isLight ? 0 : 12);
         }
-        ctx.stroke();
-        ctx.restore();
+        drawRightAngle(ctx, M, O, A, (isCompact ? 11 : 15) + (reducedMotion ? 0 : 2.5 * flash), pal.pink, 2.8 + (reducedMotion ? 0 : flash));
       }
     } else if (k === 'perp_shift_arrow' && sub === 'perp') {
       const P = toScreen(computed.P);
@@ -965,19 +1132,31 @@ function drawTourDirectorOverlays(ctx, sub, computed, layoutCtx, tourCue, reduce
       const A = toScreen(computed.A);
       const B = toScreen(computed.B);
       const F = toScreen(computed.F);
+      const M = toScreen(computed.M);
       const P = toScreen(computed.P);
-      drawLine(ctx, A, F, pal.coral, 4.6, [], pal.isLight ? 0 : 9);
-      drawLine(ctx, F, B, pal.amber, 4.6, [], pal.isLight ? 0 : 9);
+      const fA = reducedMotion ? 0.72 : (0.5 + 0.5 * Math.sin(phase * 6.5));
+      const fB = reducedMotion ? 0.72 : (1 - fA);
+      drawLine(ctx, O, M, hexAlpha(pal.mint, '88'), 2.0, [5, 4]);
+      drawPulseRing(ctx, M, 8, pal.mint, phase, reducedMotion, 2.0);
+      drawLine(ctx, A, F, pal.coral, 3.6 + 2.8 * fA, [], pal.isLight ? 0 : 6 + 10 * fA);
+      drawLine(ctx, F, B, pal.amber, 3.6 + 2.8 * fB, [], pal.isLight ? 0 : 6 + 10 * fB);
       drawPulseRing(ctx, O, 10, pal.mint, phase, reducedMotion, 2.1);
       drawPulseRing(ctx, P, 12, pal.coral, phase + 0.35, reducedMotion, 2.3);
     } else if (k === 'equal_orbit_trail' && sub === 'equal') {
       drawRimTrail(ctx, cx, cy, R, computed.cDeg, prevP.chordC, 30, pal.mint, reducedMotion);
       drawRimTrail(ctx, cx, cy, R, computed.dDeg, prevP.chordC !== undefined ? prevP.chordC + (computed.effSpan || 100) : null, 30, pal.mint, reducedMotion);
     } else if (k === 'equal_dist_pulse' && sub === 'equal') {
+      const A = toScreen(computed.A);
+      const C = toScreen(computed.C);
       const M1 = toScreen(computed.M1);
       const M2 = toScreen(computed.M2);
-      drawLine(ctx, O, M1, pal.mint, 3.4, [], pal.isLight ? 0 : 8);
-      drawLine(ctx, O, M2, pal.mint, 3.4, [], pal.isLight ? 0 : 8);
+      const flash = reducedMotion ? 0.68 : (0.5 + 0.5 * Math.sin(phase * 6.5));
+      drawFlashingTriangle(ctx, O, M1, A, pal.pink, pal, flash, 2.8, reducedMotion);
+      drawFlashingTriangle(ctx, O, M2, C, pal.mint, pal, flash, 2.8, reducedMotion);
+      drawLine(ctx, O, A, pal.gold, 2.6 + 1.0 * flash, []);
+      drawLine(ctx, O, C, pal.gold, 2.6 + 1.0 * flash, []);
+      drawRightAngle(ctx, M1, O, A, isCompact ? 9 : 12, pal.pink, 2.4);
+      drawRightAngle(ctx, M2, O, C, isCompact ? 9 : 12, pal.mint, 2.4);
       drawPulseRing(ctx, M1, 8, pal.mint, phase, reducedMotion, 2.2);
       drawPulseRing(ctx, M2, 8, pal.mint, phase + 0.25, reducedMotion, 2.2);
     } else if (k === 'closer_chord_glow' && sub === 'equal') {
@@ -994,29 +1173,51 @@ function drawTourDirectorOverlays(ctx, sub, computed, layoutCtx, tourCue, reduce
     } else if (k === 'centre_arc_pulse' && sub === 'centre') {
       const pulseLw = reducedMotion ? 6.5 : (5.2 + 2.2 * Math.sin(phase * 5));
       drawArcStroke(ctx, cx, cy, R, computed.subtStart, computed.subtSweep, pal.gold, pulseLw, pal.isLight ? 0 : 12);
+    } else if (k === 'centre_2x_pair' && sub === 'centre') {
+      const A = toScreen(computed.A);
+      const B = toScreen(computed.B);
+      const C = toScreen(computed.C);
+      const f = reducedMotion ? 0.72 : (0.5 + 0.5 * Math.sin(phase * 6.5));
+      const fCent = p < 0.45 ? f : f;
+      const fInsc = p < 0.45 ? (reducedMotion ? 0.72 : 1 - f) : f;
+      drawFlashingSector(ctx, O, isCompact ? 26 : 42, computed.subtStart, computed.subtSweep, pal.gold, pal, fCent, 2.6);
+      const sC = shortArcCCW(screenAngleDeg(C, A), screenAngleDeg(C, B));
+      drawFlashingSector(ctx, C, isCompact ? 22 : 34, sC.start, sC.sweep, pal.coral, pal, fInsc, 2.6);
     } else if (k === 'reflex_inner_x' && sub === 'centre') {
       const A = toScreen(computed.A);
       const B = toScreen(computed.B);
       const sInner = shortArcCCW(screenAngleDeg(O, A), screenAngleDeg(O, B));
       const rIn = isCompact ? 26 : 44;
-      drawSectorScreen(ctx, O, rIn, sInner.start, sInner.sweep, hexAlpha(pal.coral, '30'), hexAlpha(pal.coral, 'aa'), 2.0);
+      const fWarn = reducedMotion ? 0.7 : (0.5 + 0.5 * Math.sin(phase * 7.0));
+      drawFlashingSector(ctx, O, rIn, sInner.start, sInner.sweep, pal.coral, pal, fWarn, 2.2);
       const xPt = bisectPoint(O, A, B, isCompact ? 22 : 34);
       const fade = reducedMotion ? 0.92 : (p < 0.85 ? 1 : clamp01Local((1 - p) / 0.15));
       drawVectorCross(ctx, xPt, isCompact ? 8 : 11, pal.coral, pal, fade);
     } else if (k === 'reflex_outer_sweep' && sub === 'centre') {
-      const sweepT = reducedMotion ? 1 : clamp01Local(p / 0.55);
-      drawArcStroke(ctx, cx, cy, R + 7, computed.subtStart, computed.subtSweep * sweepT, pal.gold, 3.6, pal.isLight ? 0 : 12);
-      drawSectorScreen(ctx, O, isCompact ? 22 : 42, computed.subtStart, computed.subtSweep * sweepT, hexAlpha(pal.gold, '20'), pal.gold, 2.6);
+      const sweepT = reducedMotion ? 1 : clamp01Local(p / 0.50);
+      const flash = reducedMotion ? 0.74 : (0.5 + 0.5 * Math.sin(phase * 6.5));
+      drawArcStroke(ctx, cx, cy, R + 7, computed.subtStart, computed.subtSweep * sweepT, pal.gold, 3.8 + 1.4 * flash, pal.isLight ? 0 : 12);
+      drawFlashingSector(ctx, O, isCompact ? 24 : 44, computed.subtStart, computed.subtSweep * sweepT, pal.gold, pal, flash, 2.8);
     } else if (k === 'semi_diam_glow' && sub === 'semi') {
       const A = toScreen(computed.A);
       const B = toScreen(computed.B);
       drawLine(ctx, A, B, pal.gold, 4.8, [], pal.isLight ? 0 : 12);
       drawPulseRing(ctx, O, 10, pal.gold, phase, reducedMotion, 2.2);
+    } else if (k === 'semi_tri_flash' && sub === 'semi') {
+      const A = toScreen(computed.A);
+      const B = toScreen(computed.B);
+      const C = toScreen(computed.C);
+      const flash = reducedMotion ? 0.65 : (0.5 + 0.5 * Math.sin(phase * 6.0));
+      drawFlashingTriangle(ctx, A, C, B, pal.cyan, pal, flash * 0.78, 2.8, reducedMotion);
+      drawRightAngle(ctx, C, A, B, (isCompact ? 11 : 15) + (reducedMotion ? 0 : 2.0 * flash), pal.gold, 2.6 + (reducedMotion ? 0 : 0.8 * flash));
     } else if (k === 'semi_excl_pulse' && sub === 'semi') {
       const A = toScreen(computed.A);
       const B = toScreen(computed.B);
-      drawPulseRing(ctx, A, 10, pal.coral, phase, reducedMotion, 2.6);
-      drawPulseRing(ctx, B, 10, pal.coral, phase + 0.35, reducedMotion, 2.6);
+      const flash = reducedMotion ? 0.72 : (0.5 + 0.5 * Math.sin(phase * 7.0));
+      drawExcludedHollowDot(ctx, A, 7.5, pal.coral, pal, flash);
+      drawExcludedHollowDot(ctx, B, 7.5, pal.coral, pal, flash);
+      drawPulseRing(ctx, A, 12, pal.coral, phase, reducedMotion, 2.4);
+      drawPulseRing(ctx, B, 12, pal.coral, phase + 0.35, reducedMotion, 2.4);
     } else if (k === 'same_twin_pulse' && sub === 'same') {
       const C = toScreen(computed.C);
       const D = toScreen(computed.D);
@@ -1038,8 +1239,18 @@ function drawTourDirectorOverlays(ctx, sub, computed, layoutCtx, tourCue, reduce
       });
     } else if (k === 'opp_pair_pulse' && sub === 'opp' && !computed.trapOABC) {
       const sPts = computed.orderedPts.map((pt) => toScreen(pt));
-      drawPulseRing(ctx, sPts[0], 13, pal.gold, phase, reducedMotion, 2.3);
-      drawPulseRing(ctx, sPts[2], 13, pal.gold, phase, reducedMotion, 2.3);
+      const flash = reducedMotion ? 0.74 : (0.5 + 0.5 * Math.sin(phase * 6.5));
+      const rSec = isCompact ? 24 : 38;
+      const pairIdx = p < 0.5 ? [0, 2] : [1, 3];
+      const pairCol = p < 0.5 ? pal.gold : pal.cyan;
+      for (const idx of pairIdx) {
+        const v = sPts[idx];
+        const prevV = sPts[(idx + 3) % 4];
+        const nextV = sPts[(idx + 1) % 4];
+        const arc = shortArcCCW(screenAngleDeg(v, prevV), screenAngleDeg(v, nextV));
+        drawFlashingSector(ctx, v, rSec, arc.start, arc.sweep, pairCol, pal, flash, 2.6);
+        drawPulseRing(ctx, v, 13, pairCol, phase, reducedMotion, 2.3);
+      }
     } else if (k === 'oabc_faux_link' && sub === 'opp' && computed.trapOABC) {
       const B = toScreen(computed.B);
       const fauxEnd = reducedMotion ? B : { x: O.x + (B.x - O.x) * Math.min(1, p * 1.4), y: O.y + (B.y - O.y) * Math.min(1, p * 1.4) };
@@ -1084,11 +1295,23 @@ function drawTourDirectorOverlays(ctx, sub, computed, layoutCtx, tourCue, reduce
       const ctrl = { x: (pA.x + pC.x) * 0.5, y: (pA.y + pC.y) * 0.5 - 24 };
       drawAnimatedJumpComet(ctx, pC, ctrl, pA, pal.gold, p, reducedMotion, pal);
     } else if (k === 'ext_adj_bridge' && sub === 'ext') {
+      const A = toScreen(computed.A);
       const B = toScreen(computed.B);
       const C = toScreen(computed.C);
       const D = toScreen(computed.D);
+      const E = toScreen(computed.E);
+      const flash = reducedMotion ? 0.72 : (0.5 + 0.5 * Math.sin(phase * 6.5));
       const sAdj = shortArcCCW(screenAngleDeg(C, B), screenAngleDeg(C, D));
-      drawSectorScreen(ctx, C, isCompact ? 24 : 38, sAdj.start, sAdj.sweep, hexAlpha(pal.cyan, '30'), pal.cyan, 2.5);
+      drawFlashingSector(ctx, C, isCompact ? 24 : 38, sAdj.start, sAdj.sweep, pal.cyan, pal, flash, 2.5);
+      if (p < 0.5) {
+        const sIntOpp = shortArcCCW(screenAngleDeg(A, B), screenAngleDeg(A, D));
+        drawFlashingSector(ctx, A, isCompact ? 22 : 36, sIntOpp.start, sIntOpp.sweep, pal.gold, pal, flash, 2.6);
+      } else {
+        const sExt = shortArcCCW(screenAngleDeg(C, D), screenAngleDeg(C, E));
+        drawFlashingSector(ctx, C, isCompact ? 24 : 38, sExt.start, sExt.sweep, pal.gold, pal, flash, 2.6);
+        const E_d = clipRayToRect(C, E, layoutCtx.safeRect, 28);
+        drawLine(ctx, B, E_d, pal.gold, 3.8, [], pal.isLight ? 0 : 8);
+      }
     } else if (k === 'concyclic_gap_warn' && sub === 'concyclic' && !computed.isConcyclic) {
       const D = toScreen(computed.D);
       const snapS = computed.snapD ? toScreen(computed.snapD) : null;
@@ -1122,6 +1345,12 @@ function drawTourDirectorOverlays(ctx, sub, computed, layoutCtx, tourCue, reduce
       const A = toScreen(computed.A);
       const B = toScreen(computed.B);
       const K = toScreen(computed.K);
+      const flash = reducedMotion ? 0.72 : (0.5 + 0.5 * Math.sin(phase * 6.5));
+      const fTop = flash;
+      const fBot = p < 0.5 ? (reducedMotion ? 0.72 : 1 - flash) : flash;
+      drawFlashingTriangle(ctx, O, A, K, pal.gold, pal, fTop, 2.8, reducedMotion);
+      drawFlashingTriangle(ctx, O, B, K, pal.teal, pal, fBot, 2.8, reducedMotion);
+      drawLine(ctx, O, K, pal.gold, 2.8, [6, 4], pal.isLight ? 0 : 8);
       drawLine(ctx, A, K, pal.gold, 4.6, [], pal.isLight ? 0 : 10);
       drawLine(ctx, B, K, pal.gold, 4.6, [], pal.isLight ? 0 : 10);
     } else if (k === 'kite_90_flash' && sub === 'kite') {
@@ -1136,6 +1365,20 @@ function drawTourDirectorOverlays(ctx, sub, computed, layoutCtx, tourCue, reduce
       const K = toScreen(computed.K);
       drawPulseRing(ctx, O, 13, pal.gold, phase, reducedMotion, 2.4);
       drawPulseRing(ctx, K, 13, pal.teal, phase, reducedMotion, 2.4);
+    } else if (k === 'alt_ext_callback' && sub === 'alt' && !computed.isAtLimit) {
+      const P = toScreen(computed.P);
+      const Q = toScreen(computed.Q);
+      const Rpt = toScreen(computed.R);
+      const S = toScreen(computed.S);
+      const E = toScreen(computed.E);
+      const flash = reducedMotion ? 0.7 : (0.5 + 0.5 * Math.sin(phase * 6.5));
+      const sExt = shortArcCCW(screenAngleDeg(P, E), screenAngleDeg(P, Q));
+      const sOpp = shortArcCCW(screenAngleDeg(Rpt, S), screenAngleDeg(Rpt, Q));
+      drawFlashingSector(ctx, P, isCompact ? 22 : 34, sExt.start, sExt.sweep, pal.amber, pal, flash, 2.4);
+      drawFlashingSector(ctx, Rpt, isCompact ? 22 : 34, sOpp.start, sOpp.sweep, pal.amber, pal, flash, 2.4);
+      const p1 = bisectPoint(P, E, Q, isCompact ? 20 : 32);
+      const p2 = bisectPoint(Rpt, S, Q, isCompact ? 20 : 32);
+      drawLine(ctx, p1, p2, hexAlpha(pal.amber, 'aa'), 2.0, [5, 5]);
     } else if (k === 'alt_secant_trail' && sub === 'alt' && !computed.isAtLimit) {
       const S = toScreen(computed.S);
       const P = toScreen(computed.P);
@@ -1178,6 +1421,9 @@ function drawTourDirectorOverlays(ctx, sub, computed, layoutCtx, tourCue, reduce
       const xPt = bisectPoint(adjVert, P, oppVert, isCompact ? 22 : 34);
       const fade = reducedMotion ? 0.90 : (p < 0.85 ? 1 : clamp01Local((1 - p) / 0.15));
       drawVectorCross(ctx, xPt, isCompact ? 7.5 : 10, pal.coral, pal, fade);
+    } else if (k === 'tour_finale_halo') {
+      const sweepT = reducedMotion ? 1 : clamp01Local(p / 0.85);
+      drawArcStroke(ctx, cx, cy, R + 5, 90, 360 * sweepT, pal.gold, 3.6, pal.isLight ? 0 : 12);
     }
   }
 }
@@ -1537,6 +1783,33 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
         candidates: [
           { x: mbMid.x - uOut.x * (halfOff + 2), y: mbMid.y - uOut.y * (halfOff + 2) },
           { x: mbMid.x + uOut.x * (halfOff + 14), y: mbMid.y + uOut.y * (halfOff + 14) },
+        ],
+      });
+      const oaMid = { x: (O.x + A.x) / 2, y: (O.y + A.y) / 2 };
+      let nOA = normVec(-(A.y - O.y), A.x - O.x, 0, -1);
+      if ((M.x - oaMid.x) * nOA.x + (M.y - oaMid.y) * nOA.y > 0) nOA = { x: -nOA.x, y: -nOA.y };
+      const rTxt = `r=${formatNum(computed.r)}`;
+      const rOff = isCompact ? 15 : 20;
+      annot.addPill({
+        id: 'perp-r',
+        x: oaMid.x + nOA.x * rOff,
+        y: oaMid.y + nOA.y * rOff,
+        text: rTxt,
+        fg: pal.gold,
+        bg: pal.pillBg,
+        bd: pal.gold,
+        fs: halfFs,
+        padX: isCompact ? 4.5 : 6.5,
+        padY: isCompact ? 2 : 3,
+        anchorPt: oaMid,
+        leaderCol: hexAlpha(pal.gold, '88'),
+        leaderThreshold: 22,
+        candidates: [
+          { x: oaMid.x + nOA.x * (rOff + 12), y: oaMid.y + nOA.y * (rOff + 12) },
+          { x: oaMid.x - nOA.x * (rOff + 2), y: oaMid.y - nOA.y * (rOff + 2) },
+          { x: O.x + (A.x - O.x) * 0.36 + nOA.x * (rOff + 4), y: O.y + (A.y - O.y) * 0.36 + nOA.y * (rOff + 4) },
+          { x: O.x + (A.x - O.x) * 0.66 + nOA.x * (rOff + 4), y: O.y + (A.y - O.y) * 0.66 + nOA.y * (rOff + 4) },
+          { x: oaMid.x + nOA.x * (rOff + 24), y: oaMid.y + nOA.y * (rOff + 24) },
         ],
       });
     }

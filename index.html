@@ -820,13 +820,15 @@ mark.tour-kw {
 /* Plan A Dynamic Tour Audio-Visual Sync Styles */
 .tour-chapter-pill {
   position: absolute;
-  left: 16px;
-  top: 54px;
+  left: 50%;
+  transform: translateX(-50%);
+  top: 12px;
   z-index: 4;
   pointer-events: none;
-  padding: 4px 11px;
+  padding: 4px 12px;
+  max-width: calc(100% - 420px);
   border-radius: 999px;
-  background: rgba(20, 14, 7, 0.90);
+  background: rgba(20, 14, 7, 0.92);
   border: 1px solid var(--gold-line);
   color: var(--gold);
   font-size: 11px;
@@ -835,6 +837,8 @@ mark.tour-kw {
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
   backdrop-filter: blur(4px);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 :root[data-theme="light"] .tour-chapter-pill {
   background: rgba(255, 253, 249, 0.96);
@@ -843,6 +847,99 @@ mark.tour-kw {
   box-shadow: 0 4px 14px rgba(15, 23, 42, 0.14);
 }
 .tour-chapter-pill[hidden] { display: none !important; }
+
+.tour-complete-bar {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  top: 12px;
+  bottom: auto;
+  z-index: 6;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  max-width: calc(100% - 430px);
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(16, 12, 8, 0.94);
+  border: 1.25px solid var(--gold-line);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.56), 0 0 18px rgba(255, 213, 138, 0.16);
+  backdrop-filter: blur(6px);
+  pointer-events: auto;
+}
+.tour-complete-bar[hidden] { display: none !important; }
+:root[data-theme="light"] .tour-complete-bar {
+  background: rgba(255, 253, 249, 0.98);
+  border-color: var(--gold-line);
+  box-shadow: 0 10px 24px rgba(38, 28, 18, 0.18);
+}
+.tc-badge {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--gold);
+  padding: 0 5px 0 3px;
+  white-space: nowrap;
+}
+.tc-btn {
+  appearance: none;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--ink);
+  font-family: var(--ui);
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 5px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+.tc-btn:hover { transform: translateY(-1px); border-color: var(--gold-line); }
+.tc-btn.primary {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: #1c1308;
+}
+:root[data-theme="light"] .tc-btn {
+  background: #FAF5EB;
+  border-color: #D8C9B0;
+  color: var(--ink);
+}
+:root[data-theme="light"] .tc-btn.primary {
+  background: #B45309;
+  border-color: #B45309;
+  color: #FFFDF9;
+}
+.tc-close {
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--dim);
+  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.tc-close:hover { border-color: var(--gold-line); color: var(--ink); }
+@media (max-width: 859px) {
+  .tour-chapter-pill { left: 10px; transform: none; top: 44px; max-width: calc(100% - 20px); }
+  .tour-complete-bar {
+    top: auto;
+    bottom: 78px;
+    border-radius: 14px;
+    padding: 6px 8px;
+    gap: 5px;
+    max-width: calc(100% - 16px);
+  }
+  .tc-btn { font-size: 10.5px; padding: 4px 8px; }
+}
 
 .metric-box {
   transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
@@ -1522,6 +1619,7 @@ body.theatre-mode #ctrl-group,
 body.theatre-mode .stage-tele,
 body.theatre-mode .tutor-chip,
 body.theatre-mode .tutor-bubble,
+body.theatre-mode .tour-complete-bar,
 body.theatre-mode .stage-scale,
 body.theatre-mode #btn-console-mode,
 body.theatre-mode .foot,
@@ -1533,6 +1631,7 @@ body[data-theatre="1"] #ctrl-group,
 body[data-theatre="1"] .stage-tele,
 body[data-theatre="1"] .tutor-chip,
 body[data-theatre="1"] .tutor-bubble,
+body[data-theatre="1"] .tour-complete-bar,
 body[data-theatre="1"] .stage-scale,
 body[data-theatre="1"] #btn-console-mode,
 body[data-theatre="1"] .foot {
@@ -1661,6 +1760,15 @@ body.theatre-mode #demo-badge, body[data-theatre="1"] #demo-badge { display: non
       </div>
 
       <div class="stage-scale" id="ui-drag-hint">1:1 等比例 · R = 5 · 拖動白芯點驗證</div>
+
+      <div class="tour-complete-bar" id="tour-complete-bar" role="region" aria-label="導覽完成下一步" hidden>
+        <span class="tc-badge" id="tc-badge">導覽完成</span>
+        <button type="button" class="tc-btn primary" id="btn-tc-explore">自由拖拉探索</button>
+        <button type="button" class="tc-btn" id="btn-tc-theorems">⊞ 9 定理總表</button>
+        <button type="button" class="tc-btn" id="btn-tc-quiz">⚡ 60 秒挑戰</button>
+        <button type="button" class="tc-btn" id="btn-tc-replay">↺ 重播導覽</button>
+        <button type="button" class="tc-close" id="btn-tc-close" aria-label="關閉完成提示條">✕</button>
+      </div>
 
       <div class="subtitle" id="reason-bar">
         <div class="tour-caption-line" id="ui-tour-caption" aria-live="polite"></div>

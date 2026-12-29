@@ -133,6 +133,29 @@ export function getActiveMascot(beat, localU) {
   return { mood: active.mood || beat.mascot || 'idle', anim: active.anim || '' };
 }
 
+const STATION_BRIDGE_KINDS = Object.freeze({
+  1: 'chords_to_angles',
+  2: 'cross_to_cyclic',
+  3: 'concyclic_to_tangent',
+});
+
+export function computeStationBridge(stationIdx, stationLocalSec) {
+  const sec = Math.max(0, Number(stationLocalSec) || 0);
+  if (stationIdx <= 0 || sec >= 0.70 || !STATION_BRIDGE_KINDS[stationIdx]) {
+    return { active: false, fromStation: -1, toStation: stationIdx, progress: 1, alpha: 0, kind: '' };
+  }
+  const progress = clamp01(sec / 0.70);
+  const alpha = clamp01(1 - progress * progress);
+  return {
+    active: true,
+    fromStation: stationIdx - 1,
+    toStation: stationIdx,
+    progress,
+    alpha,
+    kind: STATION_BRIDGE_KINDS[stationIdx],
+  };
+}
+
 function computeChapterBanner(stationIdx, stationLocalSec) {
   const sec = Math.max(0, Number(stationLocalSec) || 0);
   const visible = sec < 1.85;
@@ -142,7 +165,7 @@ function computeChapterBanner(stationIdx, stationLocalSec) {
     else if (sec <= 1.40) alpha = 1;
     else alpha = clamp01((1.85 - sec) / 0.45);
   }
-  return { visible, stationIdx, alpha };
+  return { visible, stationIdx, alpha, bridgeKey: `tourBridgeS${stationIdx}` };
 }
 
 export const TOUR_BEATS = Object.freeze([
@@ -164,24 +187,26 @@ export const TOUR_BEATS = Object.freeze([
       { u0: 0.00, u1: 1.00, kind: 'perp_build' },
     ],
     kpiPulse: [
-      { u0: 0.30, u1: 0.52, indices: [2] },
-      { u0: 0.54, u1: 0.74, indices: [0, 3] },
-      { u0: 0.74, u1: 1.00, indices: [1], formula: true },
+      { u0: 0.28, u1: 0.50, indices: [2] },
+      { u0: 0.50, u1: 0.64, indices: [0, 3] },
+      { u0: 0.64, u1: 1.00, indices: [0, 1], formula: true },
     ],
     mascotCues: [
       { u: 0.00, mood: 'idle', anim: '' },
-      { u: 0.74, mood: 'happy', anim: 'pop' },
+      { u: 0.64, mood: 'happy', anim: 'pop' },
     ],
     clauses: {
       zh: [
         { u: 0.00, text: '歡迎嚟到 Uni+ 圓形宇宙！先睇第 1 站：[[弦與圓心]]。' },
         { u: 0.28, text: '半徑 [[R = 5]]，由圓心 O 向長 [[8]] 嘅弦 AB 畫垂線，' },
-        { u: 0.54, text: '即刻平分成兩段 [[4]]，仲砌出經典 [[3-4-5 直角三角形]]！' },
+        { u: 0.52, text: '即刻平分成兩段 [[4]]，' },
+        { u: 0.64, text: '仲順便砌出經典 [[3-4-5 直角三角形]]！' },
       ],
       en: [
         { u: 0.00, text: 'Welcome to Uni+ Circle Universe! Station 1: [[Chords & Centre]].' },
         { u: 0.28, text: 'With [[R = 5]], drop a perpendicular from O to chord AB of length [[8]],' },
-        { u: 0.54, text: 'splitting it into [[4]] and [[4]] — a classic [[3-4-5 right triangle]]!' },
+        { u: 0.52, text: 'splitting it evenly into [[4]] and [[4]],' },
+        { u: 0.64, text: 'forming a classic [[3-4-5 right triangle]]!' },
       ],
     },
     subText: {
@@ -242,13 +267,13 @@ export const TOUR_BEATS = Object.freeze([
     mascot: 'happy',
     flags: { lockEqual: true },
     from: { chordA: 205, chordB: 305, chordC: 25, spanDeg: 100 },
-    to: { chordA: 205, chordB: 305, chordC: 65, spanDeg: 100 },
+    to: { chordA: 205, chordB: 305, chordC: 35, spanDeg: 100 },
     keyframes: [
       { u: 0.00, params: { chordA: 205, chordB: 305, chordC: 25, spanDeg: 100 } },
       { u: 0.16, params: { chordA: 205, chordB: 305, chordC: 25, spanDeg: 100 } },
       { u: 0.56, params: { chordA: 205, chordB: 305, chordC: 88, spanDeg: 100 } },
-      { u: 0.86, params: { chordA: 205, chordB: 305, chordC: 45, spanDeg: 100 } },
-      { u: 1.00, params: { chordA: 205, chordB: 305, chordC: 45, spanDeg: 100 } },
+      { u: 0.86, params: { chordA: 205, chordB: 305, chordC: 35, spanDeg: 100 } },
+      { u: 1.00, params: { chordA: 205, chordB: 305, chordC: 35, spanDeg: 100 } },
     ],
     effects: [
       { u0: 0.16, u1: 0.88, kind: 'equal_orbit_trail' },
@@ -285,13 +310,13 @@ export const TOUR_BEATS = Object.freeze([
     mascot: 'think',
     flags: { lockEqual: false },
     from: { chordA: 205, chordB: 305, chordC: 35, spanDeg: 100 },
-    to: { chordA: 205, chordB: 305, chordC: 35, spanDeg: 180 },
+    to: { chordA: 205, chordB: 305, chordC: 0, spanDeg: 180 },
     keyframes: [
       { u: 0.00, params: { chordA: 205, chordB: 305, chordC: 35, spanDeg: 100 } },
       { u: 0.12, params: { chordA: 205, chordB: 305, chordC: 35, spanDeg: 100 } },
       { u: 0.58, params: { chordA: 205, chordB: 305, chordC: 35, spanDeg: 156 } },
-      { u: 0.80, params: { chordA: 205, chordB: 305, chordC: 35, spanDeg: 180 }, ease: 'out' },
-      { u: 1.00, params: { chordA: 205, chordB: 305, chordC: 35, spanDeg: 180 } },
+      { u: 0.80, params: { chordA: 205, chordB: 305, chordC: 0, spanDeg: 180 }, ease: 'out' },
+      { u: 1.00, params: { chordA: 205, chordB: 305, chordC: 0, spanDeg: 180 } },
     ],
     effects: [
       { u0: 0.14, u1: 0.76, kind: 'closer_chord_glow' },
@@ -330,16 +355,17 @@ export const TOUR_BEATS = Object.freeze([
     mascot: 'idle',
     flags: {},
     from: { aDeg: 215, bDeg: 325, cDeg: 102 },
-    to: { aDeg: 215, bDeg: 325, cDeg: 45 },
+    to: { aDeg: 215, bDeg: 325, cDeg: 102 },
     keyframes: [
       { u: 0.00, params: { aDeg: 215, bDeg: 325, cDeg: 102 } },
       { u: 0.44, params: { aDeg: 215, bDeg: 325, cDeg: 102 } },
-      { u: 0.62, params: { aDeg: 215, bDeg: 325, cDeg: 82 } },
-      { u: 0.82, params: { aDeg: 215, bDeg: 325, cDeg: 28 } },
-      { u: 1.00, params: { aDeg: 215, bDeg: 325, cDeg: 45 } },
+      { u: 0.60, params: { aDeg: 215, bDeg: 325, cDeg: 82 } },
+      { u: 0.84, params: { aDeg: 215, bDeg: 325, cDeg: 28 } },
+      { u: 1.00, params: { aDeg: 215, bDeg: 325, cDeg: 102 } },
     ],
     effects: [
       { u0: 0.14, u1: 0.46, kind: 'centre_arc_pulse' },
+      { u0: 0.24, u1: 0.62, kind: 'centre_2x_pair' },
       { u0: 0.44, u1: 0.98, kind: 'rim_trail', target: 'C', spanDeg: 26, col: 'coral' },
     ],
     kpiPulse: [
@@ -432,6 +458,7 @@ export const TOUR_BEATS = Object.freeze([
     ],
     effects: [
       { u0: 0.00, u1: 0.32, kind: 'semi_diam_glow' },
+      { u0: 0.14, u1: 0.62, kind: 'semi_tri_flash' },
       { u0: 0.16, u1: 0.64, kind: 'rim_trail', target: 'C', spanDeg: 28, col: 'cyan' },
       { u0: 0.58, u1: 1.00, kind: 'semi_excl_pulse' },
     ],
@@ -693,12 +720,12 @@ export const TOUR_BEATS = Object.freeze([
     mascot: 'idle',
     flags: {},
     from: { pDeg: 0 },
-    to: { pDeg: 90 },
+    to: { pDeg: 63 },
     keyframes: [
       { u: 0.00, params: { pDeg: 0 } },
       { u: 0.24, params: { pDeg: 0 } },
       { u: 0.78, params: { pDeg: 135 } },
-      { u: 1.00, params: { pDeg: 90 } },
+      { u: 1.00, params: { pDeg: 63 } },
     ],
     effects: [
       { u0: 0.10, u1: 0.36, kind: 'rad_contact_ping' },
@@ -787,6 +814,7 @@ export const TOUR_BEATS = Object.freeze([
       { u: 1.00, params: { pDeg: 270, qDeg: 38, rDeg: 148, limitT: 1.0 }, flags: { side: 'right' } },
     ],
     effects: [
+      { u0: 0.00, u1: 0.28, kind: 'alt_ext_callback' },
       { u0: 0.24, u1: 0.74, kind: 'alt_secant_trail' },
       { u0: 0.72, u1: 1.00, kind: 'alt_tangent_lock' },
     ],
@@ -836,6 +864,7 @@ export const TOUR_BEATS = Object.freeze([
       { u0: 0.04, u1: 0.62, kind: 'alt_jump_arrow' },
       { u0: 0.20, u1: 0.58, kind: 'alt_wrong_adj_x' },
       { u0: 0.62, u1: 1.00, kind: 'rim_trail', target: 'P', spanDeg: 26, col: 'gold' },
+      { u0: 0.82, u1: 1.00, kind: 'tour_finale_halo' },
     ],
     kpiPulse: [
       { u0: 0.04, u1: 0.60, indices: [0, 1], formula: true },
@@ -1023,6 +1052,7 @@ export function getBeatAtMs(elapsedMs, lang = 'zh-HK') {
   const stationStartMs = tl.stationStartMs[beat.station] || 0;
   const stationLocalSec = Math.max(0, (clampedMs - stationStartMs) / 1000);
   const chapterBanner = computeChapterBanner(beat.station, stationLocalSec);
+  const stationBridge = computeStationBridge(beat.station, stationLocalSec);
 
   return {
     index: entry.index,
@@ -1041,6 +1071,7 @@ export function getBeatAtMs(elapsedMs, lang = 'zh-HK') {
     mascotAnim: mascotInfo.anim,
     stationLocalSec,
     chapterBanner,
+    stationBridge,
   };
 }
 
