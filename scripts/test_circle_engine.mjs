@@ -754,6 +754,60 @@ t('CIR-065', 'resolveCircleTutorCue covers all 11 sub-modes, traps, and tour bea
   assert.equal(c24.mood, 'eureka');
 });
 
+t('CIR-066', 'Zero-jump continuity alignments (c0-3→c0-4, c1-1→c1-2, c3-1→c3-2) and c0-1 4-clause 3-4-5 sync', () => {
+  const byId = Object.fromEntries(tour.TOUR_BEATS.map((b) => [b.id, b]));
+  assert.equal(byId['c0-1'].clauses.zh.length, 4);
+  assert.equal(byId['c0-1'].clauses.en.length, 4);
+  approx(byId['c0-1'].clauses.zh[3].u, 0.64, 1e-6);
+
+  const f03End = sampleBeatU('c0-3', 1.0);
+  const f04Start = sampleBeatU('c0-4', 0.0);
+  approx(f03End.params.chordC, f04Start.params.chordC, 1e-6, 'c0-3→c0-4 chordC');
+  const f04End = sampleBeatU('c0-4', 1.0);
+  approx(f04End.params.chordC, 0, 1e-6, 'c0-4 horizontal diameter chordC');
+  approx(f04End.params.spanDeg, 180, 1e-6, 'c0-4 diameter spanDeg');
+
+  const f11End = sampleBeatU('c1-1', 1.0);
+  const f12Start = sampleBeatU('c1-2', 0.0);
+  approx(f11End.params.cDeg, f12Start.params.cDeg, 1e-6, 'c1-1→c1-2 cDeg');
+
+  const f31End = sampleBeatU('c3-1', 1.0);
+  const exactContactDeg = (Math.acos(5 / 11) * 180) / Math.PI;
+  assert.ok(Math.abs(f31End.params.pDeg - exactContactDeg) < 0.2, `c3-1 end pDeg ${f31End.params.pDeg} should match arccos(5/11)≈${exactContactDeg.toFixed(2)}`);
+});
+
+t('CIR-067', 'computeStationBridge active windows and chapter banner bridgeKey', () => {
+  const b0 = tour.computeStationBridge(0, 0.25);
+  assert.equal(b0.active, false);
+  const b1 = tour.computeStationBridge(1, 0.25);
+  assert.equal(b1.active, true);
+  assert.equal(b1.kind, 'chords_to_angles');
+  assert.equal(b1.fromStation, 0);
+  assert.equal(b1.toStation, 1);
+  assert.ok(b1.alpha > 0 && b1.alpha < 1);
+  const b2 = tour.computeStationBridge(2, 0.35);
+  assert.equal(b2.active, true);
+  assert.equal(b2.kind, 'cross_to_cyclic');
+  const b3 = tour.computeStationBridge(3, 0.10);
+  assert.equal(b3.active, true);
+  assert.equal(b3.kind, 'concyclic_to_tangent');
+  const bEnd = tour.computeStationBridge(2, 0.70);
+  assert.equal(bEnd.active, false);
+
+  const fS1 = tour.getBeatAtMs(tour.getStationStartMs(1, 'zh-HK') + 250, 'zh-HK');
+  assert.equal(fS1.chapterBanner.bridgeKey, 'tourBridgeS1');
+  assert.equal(fS1.stationBridge.active, true);
+});
+
+t('CIR-068', 'New visual flash and finale halo director effects registered in TOUR_BEATS', () => {
+  const byId = Object.fromEntries(tour.TOUR_BEATS.map((b) => [b.id, b]));
+  assert.ok(byId['c1-1'].effects.some((e) => e.kind === 'centre_2x_pair'));
+  assert.ok(byId['c1-3'].effects.some((e) => e.kind === 'semi_tri_flash'));
+  assert.ok(byId['c3-3'].effects.some((e) => e.kind === 'alt_ext_callback'));
+  assert.ok(byId['c3-4'].effects.some((e) => e.kind === 'tour_finale_halo'));
+  assert.equal(sampleBeatU('c3-4', 0.92).activeEffects.some((e) => e.kind === 'tour_finale_halo'), true);
+});
+
 let passed = 0;
 let failed = 0;
 for (const tc of tests) {

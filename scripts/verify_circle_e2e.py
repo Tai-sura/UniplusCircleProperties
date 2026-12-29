@@ -1002,17 +1002,30 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
         if shots_dir and browser_name == "chromium":
             tpage.screenshot(path=str(shots_dir / "desktop_tour_s4_light.png"))
 
-        # Non-looping completion state at end of tour
+        # Non-looping completion state & completion action bar at end of tour
         tpage.evaluate("""() => {
             const total = window.__sim.getState().tourTotalMs;
             window.__sim.seekTourMs(total - 10, false);
         }""")
         tpage.wait_for_timeout(80)
-        end_st = tpage.evaluate("() => window.__sim.getState()")
-        if not end_st["tourCompleted"]:
-            errors.append(f"{browser_name}/tour: expected non-looping tourCompleted=true at end, got {end_st}")
+        end_st = tpage.evaluate("() => ({ s: window.__sim.getState(), d: window.__sim.getTourDirectorState(), hid: document.getElementById('tour-complete-bar')?.hidden })")
+        if not end_st["s"]["tourCompleted"] or end_st["hid"] or not end_st["d"]["completeBarVisible"]:
+            errors.append(f"{browser_name}/tour: expected completion bar visible at end, got {end_st}")
+        if shots_dir and browser_name == "chromium":
+            tpage.screenshot(path=str(shots_dir / "desktop_tour_complete_bar.png"))
+        tpage.click("#btn-tc-close")
+        tpage.wait_for_timeout(50)
+        if not tpage.evaluate("() => document.getElementById('tour-complete-bar')?.hidden"):
+            errors.append(f"{browser_name}/tour: #btn-tc-close did not hide completion bar")
+        tpage.evaluate("""() => {
+            const total = window.__sim.getState().tourTotalMs;
+            window.__sim.seekTourMs(total - 10, false);
+        }""")
+        tpage.wait_for_timeout(50)
+        if tpage.evaluate("() => document.getElementById('tour-complete-bar')?.hidden"):
+            errors.append(f"{browser_name}/tour: seeking to end did not re-show completion bar")
 
-        # Tour active director state, KPI pulse, clause swap & chapter banner assertions
+        # Tour active director state, KPI pulse, clause swap, bridge pills & morphs
         tpage.evaluate("() => { window.__sim.setTheme('dark'); window.__sim.seekTourMs(500, false); }")
         tpage.wait_for_timeout(80)
         ch0 = tpage.evaluate("""() => ({
@@ -1022,6 +1035,44 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
         })""")
         if not ch0["dir"] or not ch0["dir"]["chapterVisible"] or ch0["hidden"] or "1" not in ch0["txt"]:
             errors.append(f"{browser_name}/tour: chapter banner did not show at station start: {ch0}")
+
+        for st_idx, st_ms in [(1, 60250), (2, 120058), (3, 181978)]:
+            tpage.evaluate(f"() => window.__sim.seekTourMs({st_ms}, false)")
+            tpage.wait_for_timeout(60)
+            br = tpage.evaluate("""() => ({
+                dir: window.__sim.getTourDirectorState(),
+                hidden: document.getElementById('tour-chapter-pill')?.hidden,
+                txt: document.getElementById('tour-chapter-pill')?.textContent || '',
+            })""")
+            if not br["dir"]["stationBridge"]["active"] or br["hidden"] or "→" not in br["txt"]:
+                errors.append(f"{browser_name}/tour-bridge[s{st_idx}]: expected active bridge & arrow pill, got {br}")
+            if st_idx == 1 and shots_dir and browser_name == "chromium":
+                tpage.screenshot(path=str(shots_dir / "desktop_s2_bridge_morph.png"))
+
+        # Verify r=5.00 pill present in c0-1 and capture 3-4-5 flash shots (dark + light)
+        tpage.evaluate("() => { window.__sim.setTheme('dark'); window.__sim.seekTourMs(14370, false); }")
+        tpage.wait_for_timeout(80)
+        r_lbls_dark = tpage.evaluate("() => (window.__canvasLabels || []).map(l => l.text)")
+        if not any("r=5.00" in tx for tx in r_lbls_dark):
+            errors.append(f"{browser_name}/tour-perp-r: missing r=5.00 pill in c0-1 labels={r_lbls_dark}")
+        if shots_dir and browser_name == "chromium":
+            tpage.screenshot(path=str(shots_dir / "desktop_c0_1_345_dark.png"))
+        tpage.evaluate("() => { window.__sim.setTheme('light'); window.__sim.seekTourMs(14370, false); }")
+        tpage.wait_for_timeout(80)
+        if shots_dir and browser_name == "chromium":
+            tpage.screenshot(path=str(shots_dir / "desktop_c0_1_345_light.png"))
+        tpage.evaluate("() => window.__sim.setTheme('dark')")
+
+        if shots_dir and browser_name == "chromium":
+            for ms, fname in [
+                (42890, "desktop_c0_3_congruent_tri.png"),
+                (97090, "desktop_c1_3_semi_flash.png"),
+                (159410, "desktop_c2_3_ext_bridge.png"),
+                (201815, "desktop_c3_2_kite_tri.png"),
+            ]:
+                tpage.evaluate(f"() => window.__sim.seekTourMs({ms}, false)")
+                tpage.wait_for_timeout(70)
+                tpage.screenshot(path=str(shots_dir / fname))
 
         tpage.evaluate("() => window.__sim.seekTourMs(5000, false)")
         tpage.wait_for_timeout(60)
@@ -1360,6 +1411,14 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
             errors.append(f"{browser_name}/tutor-mobile-tour: occlusion or WA zone violation {mtour}")
         if shots_dir and browser_name == "chromium":
             mpage.screenshot(path=str(shots_dir / "mobile_tour_bird_c3_4.png"))
+
+        mpage.evaluate("() => { window.__sim.setTheme('light'); window.__sim.seekTourMs(14370, false); window.__sim.stepTutorMotion(0.7); }")
+        mpage.wait_for_timeout(80)
+        m345 = mpage.evaluate("() => (window.__canvasLabels || []).map(l => l.text)")
+        if not any("r=5.00" in tx for tx in m345):
+            errors.append(f"{browser_name}/tutor-mobile-r: missing r=5.00 pill on mobile c0-1 labels={m345}")
+        if shots_dir and browser_name == "chromium":
+            mpage.screenshot(path=str(shots_dir / "mobile_c0_1_345_light.png"))
         mctx.close()
     finally:
         browser.close()
