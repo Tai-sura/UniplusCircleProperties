@@ -124,27 +124,46 @@ export function resolveCircleTutorCue(sub, computed, lang = 'zh-HK', layout = nu
       };
     }
   } else if (sub === 'bisect') {
-    const show1 = c.showChord1 !== false;
-    const show2 = c.showChord2 !== false;
-    if (!show1 && !show2) {
+    const showCh1 = c.showChord1 !== false;
+    const showCh2 = c.showChord2 !== false;
+    const showL1 = c.showBisect1 !== false;
+    const showL2 = c.showBisect2 !== false;
+    const n1 = c.threePtMode ? 'PQ' : 'AB';
+    const n2 = c.threePtMode ? 'PR' : 'CD';
+    if (!showCh1 && !showCh2 && !showL1 && !showL2) {
       mood = 'idle';
       tutorStage = 'hop';
       cueId = 'lab:bisect:step0';
       targetWorld = c.O;
       title = { zh: '逐步講解：準備顯示', en: 'Step-by-Step: Ready' };
       hints = [
-        { zh: '先按下方按鈕顯示第一條弦同佢嘅垂直平分線 L₁！', en: 'Tap a button below to reveal the first chord and its perp. bisector L₁!' },
-        { zh: '逐步開出兩條弦，更容易睇清交點點樣鎖死圓心 O。', en: 'Revealing one chord at a time makes the intersection crystal clear.' },
+        { zh: `先按下方「弦 ${n1}」同「${n1} 垂直平分線 L₁」逐步顯示！`, en: `Tap "Chord ${n1}" and "L₁ ⊥ ${n1}" below to reveal step by step!` },
+        { zh: '逐步開出兩條弦同垂直平分線，更容易睇清交點點樣鎖死圓心 O。', en: 'Revealing chords and bisectors one by one makes the intersection crystal clear.' },
       ];
       teacherQuestion = {
         zh: '如果淨係知一條弦，夠唔夠唯一決定圓心位置？',
         en: 'Is a single chord enough to uniquely determine the centre?',
       };
-    } else if (!show1 || !show2) {
-      const onlyFirst = show1 && !show2;
-      const nShown = c.threePtMode ? (onlyFirst ? 'PQ' : 'PR') : (onlyFirst ? 'AB' : 'CD');
-      const nHidden = c.threePtMode ? (onlyFirst ? 'PR' : 'PQ') : (onlyFirst ? 'CD' : 'AB');
+    } else if (!showL1 && !showL2) {
+      mood = 'idle';
+      tutorStage = 'hop';
+      cueId = 'lab:bisect:chords_only';
+      targetWorld = c.O;
+      title = { zh: '已顯示弦：準備開垂直平分線', en: 'Chords Shown: Bisectors Hidden' };
+      hints = [
+        { zh: `先觀察兩條弦 ${n1}、${n2}，再按下方開啟「${n1} 垂直平分線 L₁」！`, en: `Observe chords ${n1} and ${n2}, then toggle "L₁ ⊥ ${n1}" below!` },
+        { zh: '兩條垂直平分線未開出之前，試下先搵圓心 O 喺邊度！', en: 'Before revealing both bisectors, try predicting where centre O sits!' },
+      ];
+      teacherQuestion = {
+        zh: `如果未畫垂直平分線，淨靠 ${n1} 同 ${n2} 你會點搵圓心 O？`,
+        en: `Before drawing the bisectors, how would you locate O from ${n1} and ${n2}?`,
+      };
+    } else if (!showL1 || !showL2) {
+      const onlyFirst = showL1 && !showL2;
+      const nShown = onlyFirst ? n1 : n2;
+      const nHidden = onlyFirst ? n2 : n1;
       const lShown = onlyFirst ? 'L₁' : 'L₂';
+      const lHidden = onlyFirst ? 'L₂' : 'L₁';
       mood = 'point';
       tutorStage = 'hop';
       cueId = onlyFirst ? 'lab:bisect:step1_l1' : 'lab:bisect:step1_l2';
@@ -152,11 +171,26 @@ export function resolveCircleTutorCue(sub, computed, lang = 'zh-HK', layout = nu
       title = { zh: `步驟 1：${nShown} 嘅中垂線 ${lShown}`, en: `Step 1: Bisector ${lShown} of ${nShown}` };
       hints = [
         { zh: `單靠 ${lShown} 只知道圓心落喺呢條虛線上，仲可以上下滑動。`, en: `${lShown} alone only tells us O lies somewhere on this dashed line.` },
-        { zh: `再按「顯示 ${nHidden}」，兩條虛線一交即鎖實唯一圓心！`, en: `Reveal ${nHidden} next — where the two dashed lines cross is O!` },
+        { zh: `再開「${nHidden} 垂直平分線 ${lHidden}」，兩條虛線一交即鎖實唯一圓心！`, en: `Toggle "L₂/L₁ ⊥ ${nHidden}" next — where the two dashed lines cross is O!` },
       ];
       teacherQuestion = {
         zh: `點解圓心一定喺 ${lShown} 上面？仲爭邊個條件先鎖死一點？`,
         en: `Why must O lie on ${lShown}, and what else is needed to pin down O?`,
+      };
+    } else if (!showCh1 || !showCh2) {
+      const nHidden = !showCh1 && !showCh2 ? `${n1}、${n2}` : (!showCh1 ? n1 : n2);
+      mood = 'point';
+      tutorStage = 'hop';
+      cueId = 'lab:bisect:chord_hidden';
+      targetWorld = c.O;
+      title = { zh: '已顯示 L₁、L₂（弦已隱藏）', en: 'Bisectors Shown (Chord Hidden)' };
+      hints = [
+        { zh: `兩條垂直平分線已顯示！可按下方再顯示弦 ${nHidden}。`, en: `Both bisectors are visible — tap below to show chord ${nHidden} again.` },
+        { zh: '交點 L₁ ∩ L₂ 依然鎖實圓心 O。', en: 'Intersection L₁ ∩ L₂ still pins down centre O.' },
+      ];
+      teacherQuestion = {
+        zh: `隱藏弦 ${nHidden} 之後，交點 L₁ ∩ L₂ 有冇郁過？`,
+        en: `After hiding chord ${nHidden}, does L₁ ∩ L₂ move at all?`,
       };
     } else if (c.isParallel) {
       mood = 'warn';

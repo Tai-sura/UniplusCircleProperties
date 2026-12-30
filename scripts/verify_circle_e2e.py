@@ -356,8 +356,16 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
                 errors.append(f"{browser_name}: equal canvas drag on D did not move D ({hd_eq['d0']} -> {d_eq_after})")
         drag_slider_check("rng-span", "val-span", 0.20, 0.85, 30.0, "equal:span")
 
-        page.evaluate("() => window.__sim.goTo(0, 'bisect', { threePtMode: false, hideCentre: false, showChord1: true, showChord2: true, chordA: 142, chordB: 208, chordC: 290, chordD: 48 })")
+        page.evaluate("() => window.__sim.goTo(0, 'bisect', { threePtMode: false, hideCentre: false, showChord1: true, showChord2: true, showBisect1: true, showBisect2: true, chordA: 142, chordB: 208, chordC: 290, chordD: 48 })")
         drag_slider_check("rng-chordd", "val-chordd", 0.15, 0.80, 50.0, "bisect:chordd")
+        page.click("#btn-toggle-l2")
+        st_l2 = page.evaluate("() => ({ s: window.__sim.getState(), h: window.__sim.getMetrics().handles.map(x => x.id), txt: document.getElementById('readout-grid')?.textContent || '' })")
+        if st_l2["s"]["showBisect2"] or not st_l2["s"]["showChord2"] or "C" not in st_l2["h"] or "D" not in st_l2["h"]:
+            errors.append(f"{browser_name}: #btn-toggle-l2 did not decouple L2 from CD handles {st_l2}")
+        page.click("#btn-toggle-l1")
+        st_l12 = page.evaluate("() => ({ s: window.__sim.getState(), h: window.__sim.getMetrics().handles.map(x => x.id), txt: document.getElementById('metric-grid')?.textContent || document.getElementById('metrics-grid')?.textContent || document.getElementById('kpi-grid')?.textContent || document.body.innerText })")
+        if st_l12["s"]["showBisect1"] or "需開 L₁, L₂" not in st_l12["txt"] or "A" not in st_l12["h"]:
+            errors.append(f"{browser_name}: #btn-toggle-l1 did not hide L1 while keeping chords/KPI {st_l12['s']}")
         page.click("#btn-toggle-ch2")
         st_h2 = page.evaluate("() => ({ s: window.__sim.getState(), h: window.__sim.getMetrics().handles.map(x => x.id) })")
         if st_h2["s"]["showChord2"] or "C" in st_h2["h"] or "D" in st_h2["h"]:
@@ -368,11 +376,18 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
             errors.append(f"{browser_name}: #btn-toggle-ch1 did not hide AB handles {st_h12}")
         page.click("#btn-toggle-ch1")
         page.click("#btn-toggle-ch2")
+        page.click("#btn-toggle-l1")
+        page.click("#btn-toggle-l2")
         page.click("#chk-threept")
         if not page.evaluate("() => window.__sim.getState().threePtMode"):
             errors.append(f"{browser_name}: #chk-threept did not toggle ON")
-        if "PQ" not in page.evaluate("() => document.querySelector('#btn-toggle-ch1 .vis-lbl')?.textContent || ''"):
-            errors.append(f"{browser_name}: #btn-toggle-ch1 did not switch label to PQ in 3-pt mode")
+        lbl_3pt = page.evaluate("() => ({ c1: document.querySelector('#btn-toggle-ch1 .vis-lbl')?.textContent || '', l1: document.querySelector('#btn-toggle-l1 .vis-lbl')?.textContent || '', l2: document.querySelector('#btn-toggle-l2 .vis-lbl')?.textContent || '' })")
+        if "PQ" not in lbl_3pt["c1"] or "PQ 垂直平分線 L₁" not in lbl_3pt["l1"] or "PR 垂直平分線 L₂" not in lbl_3pt["l2"]:
+            errors.append(f"{browser_name}: bisect 3-pt toggle labels wrong: {lbl_3pt}")
+        page.click("#btn-toggle-l1")
+        if page.evaluate("() => window.__sim.getState().showBisect1") or not page.evaluate("() => window.__sim.getState().showBisect2"):
+            errors.append(f"{browser_name}: #btn-toggle-l1 failed independently in 3-pt mode")
+        page.click("#btn-toggle-l1")
         page.click("#chk-threept")
         if page.evaluate("() => window.__sim.getState().threePtMode"):
             errors.append(f"{browser_name}: #chk-threept did not toggle OFF")
@@ -383,10 +398,12 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
         if page.evaluate("() => window.__sim.getState().hideCentre"):
             errors.append(f"{browser_name}: #chk-hidecentre did not toggle OFF")
         page.click("#btn-toggle-ch2")
+        page.click("#btn-toggle-l1")
+        page.click("#btn-toggle-l2")
         page.click("#btn-parallel-trap")
-        par_st = page.evaluate("() => ({ p: window.__sim.getComputed().isParallel, s1: window.__sim.getState().showChord1, s2: window.__sim.getState().showChord2 })")
-        if not par_st["p"] or not par_st["s1"] or not par_st["s2"]:
-            errors.append(f"{browser_name}: #btn-parallel-trap did not restore chords & trigger parallel state {par_st}")
+        par_st = page.evaluate("() => ({ p: window.__sim.getComputed().isParallel, s1: window.__sim.getState().showChord1, s2: window.__sim.getState().showChord2, b1: window.__sim.getState().showBisect1, b2: window.__sim.getState().showBisect2 })")
+        if not par_st["p"] or not par_st["s1"] or not par_st["s2"] or not par_st["b1"] or not par_st["b2"]:
+            errors.append(f"{browser_name}: #btn-parallel-trap did not restore all 4 flags & trigger parallel state {par_st}")
 
         # Station 1: centre aDeg/cDeg, semi diamDeg/cDeg, same aDeg/dDeg
         page.evaluate("() => window.__sim.goTo(1, 'centre', { cDeg: 90 })")
@@ -547,6 +564,20 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
         st_play_sub = page.evaluate("() => window.__sim.getState()")
         if not st_play_sub["tourActive"] or st_play_sub["sub"] != "bisect" or st_play_sub["demoProgress"] < 65:
             errors.append(f"{browser_name}: #btn-play on bisect did not start at c0-5 ({st_play_sub})")
+        if st_play_sub["showBisect1"] or st_play_sub["showBisect2"]:
+            errors.append(f"{browser_name}: c0-5 tour start must hide perpendicular bisectors initially ({st_play_sub})")
+        tour_3pt_check = page.evaluate("""() => {
+            const m = window.__sim.getStationMarkers()[2];
+            window.__sim.seekTourMs(m.startMs + (23190 * 0.60), false);
+            const s60 = window.__sim.getState();
+            window.__sim.seekTourMs(m.startMs + (23190 * 0.85), false);
+            const s85 = window.__sim.getState();
+            return { s60: { p3: s60.threePtMode, b1: s60.showBisect1, b2: s60.showBisect2 }, s85: { p3: s85.threePtMode, b1: s85.showBisect1, b2: s85.showBisect2 } };
+        }""")
+        if not tour_3pt_check["s60"]["p3"] or tour_3pt_check["s60"]["b1"] or tour_3pt_check["s60"]["b2"]:
+            errors.append(f"{browser_name}: c0-5 3-pt entry (u~0.60) must hide L1/L2 initially ({tour_3pt_check})")
+        if not tour_3pt_check["s85"]["p3"] or not tour_3pt_check["s85"]["b1"] or not tour_3pt_check["s85"]["b2"]:
+            errors.append(f"{browser_name}: c0-5 3-pt reveal (u~0.85) must show L1/L2 ({tour_3pt_check})")
         page.evaluate("() => window.__sim.stopTour()")
 
         page.click("#btn-console-mode")
@@ -1221,7 +1252,7 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
         tour_sample_ms = [
             ("c0-1", cue_ms("c0-1", 0.80)),
             ("c0-2", cue_ms("c0-2", 0.55)),
-            ("c0-5", cue_ms("c0-5", 0.65)),
+            ("c0-5", cue_ms("c0-5", 0.85)),
             ("c1-2", cue_ms("c1-2", 0.55)),
             ("c1-4", cue_ms("c1-4", 0.60)),
             ("c2-2", cue_ms("c2-2", 0.50)),

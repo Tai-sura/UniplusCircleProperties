@@ -1175,24 +1175,26 @@ function drawTourDirectorOverlays(ctx, sub, computed, layoutCtx, tourCue, reduce
       drawLine(ctx, C, D, pal.gold, 5.2, [], pal.isLight ? 0 : 14);
       drawPulseRing(ctx, O, 13, pal.gold, phase, reducedMotion, 2.6);
     } else if (k === 'bisect_build' && sub === 'bisect' && !computed.isParallel) {
+      const b1 = computed.showBisect1 !== false;
+      const b2 = computed.showBisect2 !== false;
       const M1 = toScreen(computed.M1);
       const M2 = toScreen(computed.M2);
       const end1 = { x: O.x + computed.L1.dir.x * R * 1.15, y: O.y - computed.L1.dir.y * R * 1.15 };
       const beg1 = { x: O.x - computed.L1.dir.x * R * 1.15, y: O.y + computed.L1.dir.y * R * 1.15 };
       const end2 = { x: O.x + computed.L2.dir.x * R * 1.15, y: O.y - computed.L2.dir.y * R * 1.15 };
       const beg2 = { x: O.x - computed.L2.dir.x * R * 1.15, y: O.y + computed.L2.dir.y * R * 1.15 };
-      if (p < 0.42) {
+      if (b1 && !b2) {
         drawLine(ctx, beg1, end1, pal.bisect1, 3.8, [7, 5], pal.isLight ? 0 : 10);
         drawPulseRing(ctx, M1, 8, pal.bisect1, phase, reducedMotion, 2.2);
-      } else if (p < 0.72) {
+      } else if (!b1 && b2) {
         drawLine(ctx, beg2, end2, pal.bisect2, 3.8, [7, 5], pal.isLight ? 0 : 10);
         drawPulseRing(ctx, M2, 8, pal.bisect2, phase, reducedMotion, 2.2);
-      } else {
+      } else if (b1 && b2) {
         drawLine(ctx, beg1, end1, pal.bisect1, 3.0, [7, 5], pal.isLight ? 0 : 8);
         drawLine(ctx, beg2, end2, pal.bisect2, 3.0, [7, 5], pal.isLight ? 0 : 8);
         drawPulseRing(ctx, O, 13, pal.gold, phase, reducedMotion, 2.6);
       }
-    } else if (k === 'bisect_lock_O' && sub === 'bisect' && !computed.isParallel) {
+    } else if (k === 'bisect_lock_O' && sub === 'bisect' && !computed.isParallel && computed.showBisect1 !== false && computed.showBisect2 !== false) {
       const flash = reducedMotion ? 0.72 : (0.5 + 0.5 * Math.sin(phase * 6.0));
       drawPulseRing(ctx, O, 12 + 4 * flash, pal.gold, phase, reducedMotion, 2.6);
       drawPulseRing(ctx, O, 7, pal.bisect1, phase + 0.3, reducedMotion, 2.0);
@@ -2012,13 +2014,15 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
     const D = toScreen(computed.D);
     const M1 = toScreen(computed.M1);
     const M2 = toScreen(computed.M2);
-    const show1 = computed.showChord1 !== false;
-    const show2 = computed.showChord2 !== false;
-    const bothShown = show1 && show2;
+    const showCh1 = computed.showChord1 !== false;
+    const showCh2 = computed.showChord2 !== false;
+    const showL1 = computed.showBisect1 !== false;
+    const showL2 = computed.showBisect2 !== false;
+    const bothBisectors = showL1 && showL2;
     const c1 = pal.pink;
     const c2 = pal.mint;
     const l1Col = pal.bisect1;
-    const l2Col = (bothShown && computed.isParallel) ? pal.coral : pal.bisect2;
+    const l2Col = (bothBisectors && computed.isParallel) ? pal.coral : pal.bisect2;
     const lenDp = computed.chordsEqual ? 2 : sepDp(computed.lenAB, computed.lenCD, 2);
     const is3Pt = computed.threePtMode;
     const stageRect = { left: 18, top: hasTopBanner ? 50 : 22, right: w - 18, bottom: h - 22 };
@@ -2026,8 +2030,8 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
     const n2 = is3Pt ? 'PR' : 'CD';
 
     // Chords (AB & CD, or PQ & PR)
-    if (show1) drawLine(ctx, A, B, c1, 2.9, [], pal.isLight ? 0 : 6);
-    if (show2) drawLine(ctx, C, D, c2, 2.9, [], pal.isLight ? 0 : 6);
+    if (showCh1) drawLine(ctx, A, B, c1, 2.9, [], pal.isLight ? 0 : 6);
+    if (showCh2) drawLine(ctx, C, D, c2, 2.9, [], pal.isLight ? 0 : 6);
 
     // Extended perpendicular bisector lines L1 & L2 (both dashed, paired hues) clipped cleanly inside stage
     const dir1 = { x: computed.L1.dir.x, y: -computed.L1.dir.y };
@@ -2037,19 +2041,21 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
     const l1EndB = clipRayToRect(O, { x: O.x - dir1.x * extLen, y: O.y - dir1.y * extLen }, stageRect, 36);
     const l2EndA = clipRayToRect(O, { x: O.x + dir2.x * extLen, y: O.y + dir2.y * extLen }, stageRect, 36);
     const l2EndB = clipRayToRect(O, { x: O.x - dir2.x * extLen, y: O.y - dir2.y * extLen }, stageRect, 36);
-    const isParBoth = bothShown && computed.isParallel;
+    const isParBoth = bothBisectors && computed.isParallel;
 
-    if (show1) drawLine(ctx, l1EndB, l1EndA, l1Col, isParBoth ? 3.1 : 2.4, [7, 5], pal.isLight ? 0 : 6);
-    if (show2) drawLine(ctx, l2EndB, l2EndA, l2Col, isParBoth ? 3.1 : 2.4, isParBoth ? [9, 5] : [7, 5], pal.isLight ? 0 : 6);
+    if (showL1) drawLine(ctx, l1EndB, l1EndA, l1Col, isParBoth ? 3.1 : 2.4, [7, 5], pal.isLight ? 0 : 6);
+    if (showL2) drawLine(ctx, l2EndB, l2EndA, l2Col, isParBoth ? 3.1 : 2.4, isParBoth ? [9, 5] : [7, 5], pal.isLight ? 0 : 6);
 
     // Right-angle symbols, bisection ticks, midpoints & pills
     const raSz = isCompact ? 8 : 10;
     const lpFs = isCompact ? 9.5 : 11;
-    if (show1) {
-      const dir1Far = { x: M1.x + dir1.x * 26, y: M1.y + dir1.y * 26 };
-      drawRightAngle(ctx, M1, dir1Far, A, raSz, l1Col, 1.9);
-      drawTicks(ctx, A, M1, 1, isCompact ? 7 : 9, c1, 1.9);
-      drawTicks(ctx, M1, B, 1, isCompact ? 7 : 9, c1, 1.9);
+    if (showL1) {
+      if (showCh1) {
+        const dir1Far = { x: M1.x + dir1.x * 26, y: M1.y + dir1.y * 26 };
+        drawRightAngle(ctx, M1, dir1Far, A, raSz, l1Col, 1.9);
+        drawTicks(ctx, A, M1, 1, isCompact ? 7 : 9, c1, 1.9);
+        drawTicks(ctx, M1, B, 1, isCompact ? 7 : 9, c1, 1.9);
+      }
       drawDot(ctx, M1, 3.8, l1Col);
       annot.addPointObstacle(M1.x, M1.y, 6, 'M1', false);
       const l1Anchor = { x: O.x + (l1EndA.x - O.x) * 0.72, y: O.y + (l1EndA.y - O.y) * 0.72 };
@@ -2074,11 +2080,13 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
         ],
       });
     }
-    if (show2) {
-      const dir2Far = { x: M2.x + dir2.x * 26, y: M2.y + dir2.y * 26 };
-      drawRightAngle(ctx, M2, dir2Far, D, raSz, l2Col, 1.9);
-      drawTicks(ctx, C, M2, 2, isCompact ? 7 : 9, c2, 1.9);
-      drawTicks(ctx, M2, D, 2, isCompact ? 7 : 9, c2, 1.9);
+    if (showL2) {
+      if (showCh2) {
+        const dir2Far = { x: M2.x + dir2.x * 26, y: M2.y + dir2.y * 26 };
+        drawRightAngle(ctx, M2, dir2Far, D, raSz, l2Col, 1.9);
+        drawTicks(ctx, C, M2, 2, isCompact ? 7 : 9, c2, 1.9);
+        drawTicks(ctx, M2, D, 2, isCompact ? 7 : 9, c2, 1.9);
+      }
       drawDot(ctx, M2, 3.8, l2Col);
       annot.addPointObstacle(M2.x, M2.y, 6, 'M2', false);
       const l2Anchor = { x: O.x + (l2EndA.x - O.x) * 0.72, y: O.y + (l2EndA.y - O.y) * 0.72 };
@@ -2105,7 +2113,7 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
     }
 
     // Intersection crosshair at O (only when both non-parallel bisectors are visible)
-    if (bothShown && !computed.isParallel) {
+    if (bothBisectors && !computed.isParallel) {
       ctx.save();
       ctx.strokeStyle = pal.gold;
       ctx.lineWidth = 1.9;
@@ -2175,23 +2183,23 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
 
     // Draggable handles & labels (3-point P, Q, R or 2-chord A, B, C, D)
     if (is3Pt) {
-      if (show1 || show2) {
+      if (showCh1 || showCh2) {
         drawDragHandle(ctx, A, pal.gold, pal, activeHandle === 'P', pulse);
         pushHandle('P', A, 'circle');
         addRadVert('P', A, 'P', pal.ink, 'P');
       }
-      if (show1) {
+      if (showCh1) {
         drawDragHandle(ctx, B, c1, pal, activeHandle === 'Q', pulse);
         pushHandle('Q', B, 'circle');
         addRadVert('Q', B, 'Q', pal.ink, 'Q');
       }
-      if (show2) {
+      if (showCh2) {
         drawDragHandle(ctx, D, c2, pal, activeHandle === 'R', pulse);
         pushHandle('R', D, 'circle');
         addRadVert('R', D, 'R', pal.ink, 'R');
       }
     } else {
-      if (show1) {
+      if (showCh1) {
         drawDragHandle(ctx, A, c1, pal, activeHandle === 'A', pulse);
         drawDragHandle(ctx, B, c1, pal, activeHandle === 'B', pulse);
         pushHandle('A', A, 'circle');
@@ -2199,7 +2207,7 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
         addRadVert('A', A, 'A', pal.ink, 'A');
         addRadVert('B', B, 'B', pal.ink, 'B');
       }
-      if (show2) {
+      if (showCh2) {
         drawDragHandle(ctx, C, c2, pal, activeHandle === 'C', pulse);
         drawDragHandle(ctx, D, c2, pal, activeHandle === 'D', pulse);
         pushHandle('C', C, 'circle');
@@ -2209,35 +2217,45 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
       }
     }
 
-    if (!show1 && !show2) {
+    if (!showCh1 && !showCh2 && !showL1 && !showL2) {
       topBanner = {
         text: lang === 'en'
-          ? `Both chords hidden — click below to reveal ${n1} and ${n2} step by step!`
-          : `兩條弦已隱藏——按下方按鈕逐步顯示 ${n1}、${n2}！`,
+          ? `All hidden — toggle chord or perp. bisector buttons below!`
+          : `全部已隱藏——按下方按鈕逐步顯示 ${n1}、${n2} 或垂直平分線！`,
         ink: pal.ink,
         bg: pal.pillBg,
         bd: pal.gold,
         font: 11.3,
       };
-    } else if (show1 && !show2) {
+    } else if (!showL1 && !showL2) {
       topBanner = {
         text: lang === 'en'
-          ? `Step 1: L₁ from ${n1} alone cannot fix O — reveal ${n2} next!`
-          : `步驟 1：單靠 ${n1} 嘅中垂線 L₁，只知圓心落喺 L₁ 上——再顯示 ${n2} 鎖定交點！`,
+          ? `Perp. bisectors hidden — observe ${n1}, ${n2} first, then toggle L₁ / L₂!`
+          : `垂直平分線已隱藏——先觀察 ${n1}、${n2}，再按下方開啟 L₁、L₂！`,
+        ink: pal.ink,
+        bg: pal.pillBg,
+        bd: pal.gold,
+        font: 11.2,
+      };
+    } else if (showL1 && !showL2) {
+      topBanner = {
+        text: lang === 'en'
+          ? `Step 1: L₁ of ${n1} alone cannot fix O — toggle L₂ of ${n2} next!`
+          : `步驟 1：單靠 ${n1} 垂直平分線 L₁，只知圓心落喺 L₁ 上——再顯示 ${n2} 垂直平分線 L₂！`,
         ink: pal.ink,
         bg: pal.pillBg,
         bd: l1Col,
-        font: 11.2,
+        font: 11.1,
       };
-    } else if (!show1 && show2) {
+    } else if (!showL1 && showL2) {
       topBanner = {
         text: lang === 'en'
-          ? `Step 1: L₂ from ${n2} alone cannot fix O — reveal ${n1} next!`
-          : `步驟 1：單靠 ${n2} 嘅中垂線 L₂，只知圓心落喺 L₂ 上——再顯示 ${n1} 鎖定交點！`,
+          ? `Step 1: L₂ of ${n2} alone cannot fix O — toggle L₁ of ${n1} next!`
+          : `步驟 1：單靠 ${n2} 垂直平分線 L₂，只知圓心落喺 L₂ 上——再顯示 ${n1} 垂直平分線 L₁！`,
         ink: pal.ink,
         bg: pal.pillBg,
         bd: l2Col,
-        font: 11.2,
+        font: 11.1,
       };
     } else if (computed.isParallel) {
       topBanner = {

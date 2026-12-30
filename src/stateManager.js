@@ -108,7 +108,7 @@ const ENUM_ALLOWLIST = {
   side: ['left', 'right'],
 };
 
-const BOOL_ALLOWLIST = ['trapOABC', 'offCentre', 'lockEqual', 'threePtMode', 'hideCentre', 'showChord1', 'showChord2', 'theatre', 'debug', 'tour', 'voice', 'tutor'];
+const BOOL_ALLOWLIST = ['trapOABC', 'offCentre', 'lockEqual', 'threePtMode', 'hideCentre', 'showChord1', 'showChord2', 'showBisect1', 'showBisect2', 'theatre', 'debug', 'tour', 'voice', 'tutor'];
 
 export function parseWhitelistedQuery(search = '') {
   const out = { patch: {}, station: null, sub: null, theme: null, lang: null, theatre: null, tour: null, voice: null, tutor: null, preset: null, debug: false };
