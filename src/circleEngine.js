@@ -362,6 +362,8 @@ export function solveTwoPerpBisectors({
   hideCentre = false,
   showChord1 = true,
   showChord2 = true,
+  showBisect1 = true,
+  showBisect2 = true,
   r = 5,
 } = {}) {
   const minSep = 24;
@@ -441,6 +443,8 @@ export function solveTwoPerpBisectors({
     hideCentre: Boolean(hideCentre),
     showChord1: Boolean(showChord1),
     showChord2: Boolean(showChord2),
+    showBisect1: Boolean(showBisect1),
+    showBisect2: Boolean(showBisect2),
     O,
     A,
     B,

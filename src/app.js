@@ -95,6 +95,8 @@ const DEFAULT_PARAMS = {
   hideCentre: false,
   showChord1: true,
   showChord2: true,
+  showBisect1: true,
+  showBisect2: true,
   // Station 1: centre/semi/same
   aDeg: 215,
   bDeg: 325,
@@ -118,7 +120,7 @@ const DEFAULT_PARAMS = {
 const SUB_DEFAULTS = Object.freeze({
   perp: { chordA: 208, chordB: 332, offCentre: false, refX: 2.0, refY: 0.6 },
   equal: { chordA: 205, chordB: 305, chordC: 35, equalD: null, spanDeg: 100, lockEqual: true },
-  bisect: { chordA: 142, chordB: 208, chordC: 290, chordD: 48, threePtMode: false, hideCentre: false, showChord1: true, showChord2: true },
+  bisect: { chordA: 142, chordB: 208, chordC: 290, chordD: 48, threePtMode: false, hideCentre: false, showChord1: true, showChord2: true, showBisect1: true, showBisect2: true },
   centre: { aDeg: 215, bDeg: 325, cDeg: 102 },
   semi: { diamDeg: 180, cDeg: 120 },
   same: { aDeg: 218, bDeg: 322, cDeg: 128, dDeg: 52 },
@@ -351,6 +353,8 @@ function computeCurrent() {
       hideCentre: state.hideCentre,
       showChord1: state.showChord1,
       showChord2: state.showChord2,
+      showBisect1: state.showBisect1,
+      showBisect2: state.showBisect2,
     });
   }
   if (s === 'centre') {
@@ -781,7 +785,7 @@ function renderReasonBar(comp) {
       badgeTxt = tUi(L, 'statusTrap');
     }
   } else if (state.sub === 'bisect') {
-    if (comp.showChord1 === false || comp.showChord2 === false) {
+    if (comp.showBisect1 === false || comp.showBisect2 === false) {
       isTrap = false;
       badgeTxt = tUi(L, 'lblStepSingle');
     } else if (comp.isParallel) {
@@ -906,6 +910,10 @@ function syncControlStructure(comp) {
   } else if (s === 'bisect') {
     const ch1Lbl = state.threePtMode ? tUi(L, 'btnShowPQ') : tUi(L, 'btnShowAB');
     const ch2Lbl = state.threePtMode ? tUi(L, 'btnShowPR') : tUi(L, 'btnShowCD');
+    const l1Lbl = state.threePtMode ? tUi(L, 'btnShowL1PQ') : tUi(L, 'btnShowL1AB');
+    const l2Lbl = state.threePtMode ? tUi(L, 'btnShowL2PR') : tUi(L, 'btnShowL2CD');
+    const l1Tip = state.threePtMode ? tUi(L, 'tipShowL1PQ') : tUi(L, 'tipShowL1AB');
+    const l2Tip = state.threePtMode ? tUi(L, 'tipShowL2PR') : tUi(L, 'tipShowL2CD');
     if (state.threePtMode) {
       cards =
         sliderCardHtml('rng-chorda', tUi(L, 'lblPtP'), 'val-chorda', formatAngle(state.chordA, 0), 0, 360, 1, Math.round(wrapDeg360(state.chordA))) +
@@ -923,10 +931,20 @@ function syncControlStructure(comp) {
         <span class="vis-lbl">${ch1Lbl}</span>
         <span class="vis-ico" aria-hidden="true">${state.showChord1 ? '✓' : '○'}</span>
       </button>
+      <button type="button" class="vis-btn vis-c1 vis-bisect ${state.showBisect1 ? 'active' : ''}" id="btn-toggle-l1" aria-pressed="${state.showBisect1 ? 'true' : 'false'}" title="${l1Tip}">
+        <span class="vis-dash" aria-hidden="true"></span>
+        <span class="vis-lbl">${l1Lbl}</span>
+        <span class="vis-ico" aria-hidden="true">${state.showBisect1 ? '✓' : '○'}</span>
+      </button>
       <button type="button" class="vis-btn vis-c2 ${state.showChord2 ? 'active' : ''}" id="btn-toggle-ch2" aria-pressed="${state.showChord2 ? 'true' : 'false'}">
         <span class="vis-dot" aria-hidden="true"></span>
         <span class="vis-lbl">${ch2Lbl}</span>
         <span class="vis-ico" aria-hidden="true">${state.showChord2 ? '✓' : '○'}</span>
+      </button>
+      <button type="button" class="vis-btn vis-c2 vis-bisect ${state.showBisect2 ? 'active' : ''}" id="btn-toggle-l2" aria-pressed="${state.showBisect2 ? 'true' : 'false'}" title="${l2Tip}">
+        <span class="vis-dash" aria-hidden="true"></span>
+        <span class="vis-lbl">${l2Lbl}</span>
+        <span class="vis-ico" aria-hidden="true">${state.showBisect2 ? '✓' : '○'}</span>
       </button>
       <label class="toggle-row">
         <input type="checkbox" id="chk-threept" ${state.threePtMode ? 'checked' : ''}>
@@ -1040,6 +1058,20 @@ function syncControlStructure(comp) {
     markExplored();
     drawAll();
   });
+  bind('btn-toggle-l1', 'click', () => {
+    stopDemoAnim();
+    state.activePreset = null;
+    state.showBisect1 = !state.showBisect1;
+    markExplored();
+    drawAll();
+  });
+  bind('btn-toggle-l2', 'click', () => {
+    stopDemoAnim();
+    state.activePreset = null;
+    state.showBisect2 = !state.showBisect2;
+    markExplored();
+    drawAll();
+  });
   bind('chk-threept', 'change', (e) => {
     stopDemoAnim();
     state.activePreset = null;
@@ -1065,6 +1097,8 @@ function syncControlStructure(comp) {
     state.threePtMode = false;
     state.showChord1 = true;
     state.showChord2 = true;
+    state.showBisect1 = true;
+    state.showBisect2 = true;
     state.chordA = 145;
     state.chordB = 35;
     state.chordC = 215;
@@ -1257,36 +1291,47 @@ function updateReadoutsAndValues(comp) {
     const chk = document.getElementById('chk-lockeq');
     if (chk) chk.checked = Boolean(state.lockEqual);
   } else if (s === 'bisect') {
-    const show1 = comp.showChord1 !== false;
-    const show2 = comp.showChord2 !== false;
-    const bothShown = show1 && show2;
+    const showCh1 = comp.showChord1 !== false;
+    const showCh2 = comp.showChord2 !== false;
+    const showL1 = comp.showBisect1 !== false;
+    const showL2 = comp.showBisect2 !== false;
+    const bothBisectors = showL1 && showL2;
     const lenDp = comp.chordsEqual ? 2 : sepDp(comp.lenAB, comp.lenCD, 2);
     const l1Lbl = comp.threePtMode ? 'PQ' : 'AB';
     const l2Lbl = comp.threePtMode ? 'PR' : 'CD';
+    const sym = comp.chordsEqual ? '=' : '≠';
     mHtml =
-      metricHtml(l1Lbl, show1 ? formatNum(comp.lenAB, lenDp) : tUi(L, 'lblHidden'), show1 ? '' : 'dim') +
-      metricHtml(l2Lbl, show2 ? formatNum(comp.lenCD, lenDp) : tUi(L, 'lblHidden'), show2 ? '' : 'dim') +
+      metricHtml(l1Lbl, showCh1 ? formatNum(comp.lenAB, lenDp) : tUi(L, 'lblHidden'), showCh1 ? '' : 'dim') +
+      metricHtml(l2Lbl, showCh2 ? formatNum(comp.lenCD, lenDp) : tUi(L, 'lblHidden'), showCh2 ? '' : 'dim') +
       metricHtml(
         tUi(L, 'lblBisectInter'),
-        !bothShown
-          ? tUi(L, 'lblNeedSecondChord')
+        !bothBisectors
+          ? tUi(L, 'lblNeedBisectors')
           : (comp.isParallel ? tUi(L, 'lblParallelOverlap') : (comp.hideCentre ? '?' : 'O(0, 0)')),
-        !bothShown ? '' : (comp.isParallel ? 'warn' : 'ok'),
+        !bothBisectors ? '' : (comp.isParallel ? 'warn' : 'ok'),
       ) +
       metricHtml(
         tUi(L, 'lblBisectAngle'),
-        bothShown ? formatAngle(comp.angleBetweenDeg, 1) : '—',
-        bothShown && comp.isParallel ? 'warn' : '',
+        bothBisectors ? formatAngle(comp.angleBetweenDeg, 1) : '—',
+        bothBisectors && comp.isParallel ? 'warn' : '',
       );
-    if (!show1 && !show2) {
+    if (!showCh1 && !showCh2 && !showL1 && !showL2) {
       fText = L === 'en'
-        ? `Click "${tUi(L, comp.threePtMode ? 'btnShowPQ' : 'btnShowAB')}" to start step-by-step`
-        : `按「${tUi(L, comp.threePtMode ? 'btnShowPQ' : 'btnShowAB')}」開始逐步講解`;
-    } else if (show1 && !show2) {
+        ? `Toggle chord or perp. bisector buttons below to reveal step by step`
+        : `按下方按鈕逐步顯示弦或垂直平分線 L₁、L₂`;
+    } else if (!showL1 && !showL2) {
+      fText = comp.threePtMode
+        ? (L === 'en'
+          ? `PQ = ${formatNum(comp.lenAB, lenDp)}, PR = ${formatNum(comp.lenCD, lenDp)}  ·  Toggle L₁, L₂ below`
+          : `PQ = ${formatNum(comp.lenAB, lenDp)}, PR = ${formatNum(comp.lenCD, lenDp)}  ·  按下方開啟 L₁、L₂`)
+        : (L === 'en'
+          ? `AB ${sym} CD  ·  Toggle L₁, L₂ below`
+          : `AB ${sym} CD  ·  按下方開啟 L₁、L₂`);
+    } else if (showL1 && !showL2) {
       fText = L === 'en'
         ? `Step 1: O ∈ L₁  (${comp.L1.eq})`
         : `步驟 1：圓心 O ∈ L₁（${comp.L1.eq}）`;
-    } else if (!show1 && show2) {
+    } else if (!showL1 && showL2) {
       fText = L === 'en'
         ? `Step 1: O ∈ L₂  (${comp.L2.eq})`
         : `步驟 1：圓心 O ∈ L₂（${comp.L2.eq}）`;
@@ -1297,7 +1342,6 @@ function updateReadoutsAndValues(comp) {
     } else if (comp.threePtMode) {
       fText = `L₁: ${comp.L1.eq}  |  L₂: ${comp.L2.eq}  ⇒  O(0, 0), r = ${formatNum(comp.r, 0)}`;
     } else {
-      const sym = comp.chordsEqual ? '=' : '≠';
       fText = `AB ${sym} CD  ⇒  L₁ ∩ L₂ = ${comp.hideCentre ? '?' : 'O(0, 0)'}`;
     }
     syncSliderControl('rng-chorda', Math.round(wrapDeg360(comp.aDeg)), 'val-chorda', formatAngle(comp.aDeg, 0));
@@ -1309,21 +1353,41 @@ function updateReadoutsAndValues(comp) {
     if (chkh) chkh.checked = Boolean(state.hideCentre);
     const btn1 = document.getElementById('btn-toggle-ch1');
     if (btn1) {
-      btn1.classList.toggle('active', show1);
-      btn1.setAttribute('aria-pressed', show1 ? 'true' : 'false');
+      btn1.classList.toggle('active', showCh1);
+      btn1.setAttribute('aria-pressed', showCh1 ? 'true' : 'false');
       const lbl1 = btn1.querySelector('.vis-lbl');
       const ico1 = btn1.querySelector('.vis-ico');
       if (lbl1) lbl1.textContent = comp.threePtMode ? tUi(L, 'btnShowPQ') : tUi(L, 'btnShowAB');
-      if (ico1) ico1.textContent = show1 ? '✓' : '○';
+      if (ico1) ico1.textContent = showCh1 ? '✓' : '○';
     }
     const btn2 = document.getElementById('btn-toggle-ch2');
     if (btn2) {
-      btn2.classList.toggle('active', show2);
-      btn2.setAttribute('aria-pressed', show2 ? 'true' : 'false');
+      btn2.classList.toggle('active', showCh2);
+      btn2.setAttribute('aria-pressed', showCh2 ? 'true' : 'false');
       const lbl2 = btn2.querySelector('.vis-lbl');
       const ico2 = btn2.querySelector('.vis-ico');
       if (lbl2) lbl2.textContent = comp.threePtMode ? tUi(L, 'btnShowPR') : tUi(L, 'btnShowCD');
-      if (ico2) ico2.textContent = show2 ? '✓' : '○';
+      if (ico2) ico2.textContent = showCh2 ? '✓' : '○';
+    }
+    const btnL1 = document.getElementById('btn-toggle-l1');
+    if (btnL1) {
+      btnL1.classList.toggle('active', showL1);
+      btnL1.setAttribute('aria-pressed', showL1 ? 'true' : 'false');
+      btnL1.title = comp.threePtMode ? tUi(L, 'tipShowL1PQ') : tUi(L, 'tipShowL1AB');
+      const lblL1 = btnL1.querySelector('.vis-lbl');
+      const icoL1 = btnL1.querySelector('.vis-ico');
+      if (lblL1) lblL1.textContent = comp.threePtMode ? tUi(L, 'btnShowL1PQ') : tUi(L, 'btnShowL1AB');
+      if (icoL1) icoL1.textContent = showL1 ? '✓' : '○';
+    }
+    const btnL2 = document.getElementById('btn-toggle-l2');
+    if (btnL2) {
+      btnL2.classList.toggle('active', showL2);
+      btnL2.setAttribute('aria-pressed', showL2 ? 'true' : 'false');
+      btnL2.title = comp.threePtMode ? tUi(L, 'tipShowL2PR') : tUi(L, 'tipShowL2CD');
+      const lblL2 = btnL2.querySelector('.vis-lbl');
+      const icoL2 = btnL2.querySelector('.vis-ico');
+      if (lblL2) lblL2.textContent = comp.threePtMode ? tUi(L, 'btnShowL2PR') : tUi(L, 'btnShowL2CD');
+      if (icoL2) icoL2.textContent = showL2 ? '✓' : '○';
     }
   } else if (s === 'centre') {
     const shapeKey = comp.shapeKind === 'arrow' ? 'shapeArrow'

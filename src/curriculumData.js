@@ -359,7 +359,7 @@ export const TRAP_CARDS = [
       zh: '3 步解圓方程求圓心：① 揀兩條唔平行嘅弦（唔使等長！）PQ, PR ② 寫兩條中垂線方程 ③ 聯立求解交點即圓心 O。',
       en: '3-step Circle Eq. method: (1) pick two non-parallel chords PQ, PR (unequal length is fine!), (2) write both perp. bisectors, (3) solve simultaneously for centre O.',
     },
-    jump: { station: 0, sub: 'bisect', patch: { threePtMode: true, hideCentre: false, chordA: 142, chordB: 208, chordD: 48 } },
+    jump: { station: 0, sub: 'bisect', patch: { threePtMode: true, hideCentre: false, showChord1: true, showChord2: true, showBisect1: true, showBisect2: true, chordA: 142, chordB: 208, chordD: 48 } },
   },
 ];
 
@@ -656,7 +656,7 @@ export const QUIZ_MC = [
     id: 'MC17',
     station: 0,
     sub: 'bisect',
-    patch: { threePtMode: false, hideCentre: false, chordA: 142, chordB: 208, chordC: 290, chordD: 48 },
+    patch: { threePtMode: false, hideCentre: false, showChord1: true, showChord2: true, showBisect1: true, showBisect2: true, chordA: 142, chordB: 208, chordC: 290, chordD: 48 },
     prompt: {
       zh: '同一個圓入面有兩條唔平行嘅弦，長度分別為 6 cm 同 10 cm（唔等長）。佢哋兩條垂直平分線嘅交點喺邊度？',
       en: 'Two non-parallel chords of lengths 6 cm and 10 cm lie in the same circle (unequal lengths). Where do their perpendicular bisectors intersect?',
@@ -673,7 +673,7 @@ export const QUIZ_MC = [
     id: 'MC18',
     station: 0,
     sub: 'bisect',
-    patch: { threePtMode: true, hideCentre: false, chordA: 142, chordB: 208, chordD: 48 },
+    patch: { threePtMode: true, hideCentre: false, showChord1: true, showChord2: true, showBisect1: true, showBisect2: true, chordA: 142, chordB: 208, chordD: 48 },
     prompt: {
       zh: '【原創圓方程題】已知圓 C 通過 P(0, 6)、Q(6, 6) 及 R(8, 2)。求弦 PQ 及 QR 垂直平分線的交點（即圓 C 圓心）。',
       en: '[Original Circle Eq.] Circle C passes through P(0, 6), Q(6, 6) and R(8, 2). Find the intersection of the perp. bisectors of PQ and QR (the centre of C).',

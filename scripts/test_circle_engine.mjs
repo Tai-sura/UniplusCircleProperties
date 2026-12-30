@@ -860,16 +860,27 @@ t('CIR-069', 'solveEqualChords supports independent chordD when unlocked and pre
   assert.ok(Math.abs(eng.signedAngleDiffDeg(clamped.cDeg, clamped.dDeg)) >= 30 - 1e-6, 'min 30 deg separation');
 });
 
-t('CIR-070', 'solveTwoPerpBisectors preserves showChord1 and showChord2 visibility flags', () => {
+t('CIR-070', 'solveTwoPerpBisectors & deep links preserve decoupled chord and bisector flags', () => {
   const rDef = eng.solveTwoPerpBisectors();
   assert.equal(rDef.showChord1, true);
   assert.equal(rDef.showChord2, true);
-  const rStep1 = eng.solveTwoPerpBisectors({ showChord1: true, showChord2: false });
-  assert.equal(rStep1.showChord1, true);
-  assert.equal(rStep1.showChord2, false);
-  const rNone = eng.solveTwoPerpBisectors({ showChord1: false, showChord2: false });
-  assert.equal(rNone.showChord1, false);
-  assert.equal(rNone.showChord2, false);
+  assert.equal(rDef.showBisect1, true);
+  assert.equal(rDef.showBisect2, true);
+  const rChordsOnly = eng.solveTwoPerpBisectors({ showChord1: true, showChord2: true, showBisect1: false, showBisect2: false });
+  assert.equal(rChordsOnly.showChord1, true);
+  assert.equal(rChordsOnly.showChord2, true);
+  assert.equal(rChordsOnly.showBisect1, false);
+  assert.equal(rChordsOnly.showBisect2, false);
+  const rOneBisect = eng.solveTwoPerpBisectors({ showChord1: false, showChord2: true, showBisect1: true, showBisect2: false });
+  assert.equal(rOneBisect.showChord1, false);
+  assert.equal(rOneBisect.showChord2, true);
+  assert.equal(rOneBisect.showBisect1, true);
+  assert.equal(rOneBisect.showBisect2, false);
+  const q = stateMod.parseWhitelistedQuery('?sub=bisect&threePtMode=1&showBisect1=0&showBisect2=0');
+  assert.equal(q.sub, 'bisect');
+  assert.equal(q.patch.threePtMode, true);
+  assert.equal(q.patch.showBisect1, false);
+  assert.equal(q.patch.showBisect2, false);
 });
 
 t('CIR-071', 'Per-station sub-scenario timeline markers (getStationWindowMs, getSubStartMs, getStationSubMarkers)', () => {
@@ -892,14 +903,51 @@ t('CIR-071', 'Per-station sub-scenario timeline markers (getStationWindowMs, get
   assert.ok(s0Markers[2].pct > 65, `bisect marker expected > 65%, got ${s0Markers[2].pct}`);
 });
 
-t('CIR-072', 'resolveCircleTutorCue covers bisect step-by-step hidden chord states', () => {
+t('CIR-072', 'resolveCircleTutorCue covers decoupled hidden chord and bisector states', () => {
   const layout = { cx: 400, cy: 300, sx: 30, sy: 30 };
-  const cStep0 = cuesMod.resolveCircleTutorCue('bisect', { showChord1: false, showChord2: false, isParallel: true, O: { x: 0, y: 0 } }, 'zh-HK', layout);
+  const cStep0 = cuesMod.resolveCircleTutorCue('bisect', { showChord1: false, showChord2: false, showBisect1: false, showBisect2: false, isParallel: true, O: { x: 0, y: 0 } }, 'zh-HK', layout);
   assert.equal(cStep0.mood, 'idle');
   assert.equal(cStep0.trap, false);
-  const cStep1 = cuesMod.resolveCircleTutorCue('bisect', { showChord1: true, showChord2: false, isParallel: true, M1: { x: 1, y: 1 }, O: { x: 0, y: 0 } }, 'zh-HK', layout);
+  const cChordsOnly = cuesMod.resolveCircleTutorCue('bisect', { showChord1: true, showChord2: true, showBisect1: false, showBisect2: false, threePtMode: true, isParallel: false, O: { x: 0, y: 0 } }, 'zh-HK', layout);
+  assert.equal(cChordsOnly.cueId, 'lab:bisect:chords_only');
+  assert.equal(cChordsOnly.mood, 'idle');
+  assert.equal(cChordsOnly.trap, false);
+  const cStep1 = cuesMod.resolveCircleTutorCue('bisect', { showChord1: true, showChord2: true, showBisect1: true, showBisect2: false, isParallel: true, M1: { x: 1, y: 1 }, O: { x: 0, y: 0 } }, 'zh-HK', layout);
   assert.equal(cStep1.mood, 'point');
   assert.equal(cStep1.trap, false);
+  const cChordHidden = cuesMod.resolveCircleTutorCue('bisect', { showChord1: false, showChord2: true, showBisect1: true, showBisect2: true, isParallel: false, O: { x: 0, y: 0 } }, 'zh-HK', layout);
+  assert.equal(cChordHidden.cueId, 'lab:bisect:chord_hidden');
+  assert.equal(cChordHidden.mood, 'point');
+});
+
+t('CIR-073', 'c0-5 guided tour hides perpendicular bisectors initially on both 2-chord and 3-point entries', () => {
+  const startMs = tour.getSubStartMs(0, 'bisect', 'zh-HK');
+  const durMs = tour.getStationWindowMs(0, 'zh-HK').endMs - startMs;
+  const atU = (u) => tour.getBeatAtMs(startMs + durMs * u, 'zh-HK');
+  const f08 = atU(0.08).flags;
+  assert.equal(f08.threePtMode, false);
+  assert.equal(f08.showBisect1, false);
+  assert.equal(f08.showBisect2, false);
+  const f38 = atU(0.38).flags;
+  assert.equal(f38.threePtMode, false);
+  assert.equal(f38.showBisect1, true);
+  assert.equal(f38.showBisect2, false);
+  const f48 = atU(0.48).flags;
+  assert.equal(f48.threePtMode, false);
+  assert.equal(f48.showBisect1, true);
+  assert.equal(f48.showBisect2, true);
+  const f60 = atU(0.60).flags;
+  assert.equal(f60.threePtMode, true);
+  assert.equal(f60.showBisect1, false);
+  assert.equal(f60.showBisect2, false);
+  const f73 = atU(0.73).flags;
+  assert.equal(f73.threePtMode, true);
+  assert.equal(f73.showBisect1, true);
+  assert.equal(f73.showBisect2, false);
+  const f85 = atU(0.85).flags;
+  assert.equal(f85.threePtMode, true);
+  assert.equal(f85.showBisect1, true);
+  assert.equal(f85.showBisect2, true);
 });
 
 let passed = 0;
