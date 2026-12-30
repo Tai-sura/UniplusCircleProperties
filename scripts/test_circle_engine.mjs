@@ -100,6 +100,35 @@ t('CIR-013', 'solveEqualChords unequal span detects unequal distance from O', ()
   assert.ok(res.lenCD > res.lenAB);
   assert.ok(res.d2 < res.d1);
 });
+t('CIR-013b', 'solveTwoPerpBisectors unequal chords intersect at exact centre O(0,0)', () => {
+  const res = eng.solveTwoPerpBisectors({ chordA: 142, chordB: 208, chordC: 290, chordD: 48, r: 5 });
+  assert.equal(res.chordsEqual, false);
+  assert.equal(res.isParallel, false);
+  assert.equal(res.isUniqueCentre, true);
+  assert.ok(res.centreErr < 1e-9, `centreErr=${res.centreErr}`);
+  approx(res.intersection.x, 0, 1e-9);
+  approx(res.intersection.y, 0, 1e-9);
+});
+t('CIR-013c', 'solveTwoPerpBisectors 3-point mode P, Q, R locates exact centre O(0,0)', () => {
+  const res = eng.solveTwoPerpBisectors({ chordA: 142, chordB: 208, chordD: 48, threePtMode: true, r: 5 });
+  assert.equal(res.threePtMode, true);
+  assert.equal(res.isParallel, false);
+  assert.ok(res.lenAB !== res.lenCD);
+  assert.ok(res.centreErr < 1e-9, `centreErr=${res.centreErr}`);
+  approx(res.A.x, res.C.x, 1e-9);
+  approx(res.A.y, res.C.y, 1e-9);
+});
+t('CIR-013d', 'solveTwoPerpBisectors flags parallel chords as degenerate', () => {
+  const res = eng.solveTwoPerpBisectors({ chordA: 145, chordB: 35, chordC: 215, chordD: 325, r: 5 });
+  assert.equal(res.isParallel, true);
+  assert.equal(res.isUniqueCentre, false);
+  assert.equal(res.intersection, null);
+});
+t('CIR-013e', 'solveTwoPerpBisectors guards tiny chord endpoint separation', () => {
+  const res = eng.solveTwoPerpBisectors({ chordA: 100, chordB: 101, chordC: 220, chordD: 221, r: 5 });
+  assert.ok(res.lenAB >= 0.4 * 5);
+  assert.ok(res.lenCD >= 0.4 * 5);
+});
 
 // Station 2 — Centre Angle, Semicircle & Same Segment
 t('CIR-014', 'solveCentreAngle arrow baseline 110° = 2 × 55°', () => {
@@ -533,8 +562,8 @@ function sampleBeatU(beatId, u, lang = 'zh-HK') {
   return tour.getBeatAtMs(t, lang);
 }
 
-t('CIR-056', 'All 16 tour beats have monotonic keyframes, bilingual clauses, and EN Station 1 opening', () => {
-  assert.equal(tour.TOUR_BEATS.length, 16);
+t('CIR-056', 'All 17 tour beats have monotonic keyframes, bilingual clauses, and EN Station 1 opening', () => {
+  assert.equal(tour.TOUR_BEATS.length, 17);
   for (const b of tour.TOUR_BEATS) {
     assert.ok(Array.isArray(b.keyframes) && b.keyframes.length >= 2, `${b.id} keyframes`);
     for (let i = 1; i < b.keyframes.length; i++) {
@@ -713,12 +742,16 @@ t('CIR-064', 'TutorController lifecycle and ?tutor=0/1 deep link allowlist', () 
   assert.equal(qDef.tutor, null);
 });
 
-t('CIR-065', 'resolveCircleTutorCue covers all 11 sub-modes, traps, and tour beats', () => {
+t('CIR-065', 'resolveCircleTutorCue covers all 12 sub-modes, traps, and tour beats', () => {
   const layout = { cx: 400, cy: 300, sx: 30, sy: 30 };
   const cases = [
     ['perp', { offCentre: false, M: { x: 0, y: -3 } }, 'idle', false],
     ['perp', { offCentre: true, isThroughCentre: false, isBisected: false, F: { x: 1, y: -3 } }, 'warn', true],
     ['equal', { chordsEqual: true, M2: { x: 2, y: 2 } }, 'happy', false],
+    ['bisect', { isParallel: false, hideCentre: false, threePtMode: false, O: { x: 0, y: 0 } }, 'happy', false],
+    ['bisect', { isParallel: true, hideCentre: false, threePtMode: false, O: { x: 0, y: 0 } }, 'warn', true],
+    ['bisect', { isParallel: false, hideCentre: true, threePtMode: false, O: { x: 0, y: 0 } }, 'think', false],
+    ['bisect', { isParallel: false, hideCentre: false, threePtMode: true, O: { x: 0, y: 0 } }, 'happy', false],
     ['centre', { isReflex: true, O: { x: 0, y: 0 } }, 'warn', true],
     ['semi', { C: { x: 0, y: 5 } }, 'happy', false],
     ['same', { sameArc: false, D: { x: 0, y: -5 } }, 'warn', true],

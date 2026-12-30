@@ -15,6 +15,7 @@ import {
   angleFromOriginDeg,
   solveChordPerp,
   solveEqualChords,
+  solveTwoPerpBisectors,
   solveCentreAngle,
   solveSemicircle,
   solveSameSegment,
@@ -79,11 +80,14 @@ const DEFAULT_PARAMS = {
   chordA: 208,
   chordB: 332,
   chordC: 42,
+  chordD: 48,
   spanDeg: 100,
   offCentre: false,
   refX: 2.0,
   refY: 0.6,
   lockEqual: true,
+  threePtMode: false,
+  hideCentre: false,
   // Station 1: centre/semi/same
   aDeg: 215,
   bDeg: 325,
@@ -107,6 +111,7 @@ const DEFAULT_PARAMS = {
 const SUB_DEFAULTS = Object.freeze({
   perp: { chordA: 208, chordB: 332, offCentre: false, refX: 2.0, refY: 0.6 },
   equal: { chordA: 205, chordB: 305, chordC: 35, spanDeg: 100, lockEqual: true },
+  bisect: { chordA: 142, chordB: 208, chordC: 290, chordD: 48, threePtMode: false, hideCentre: false },
   centre: { aDeg: 215, bDeg: 325, cDeg: 102 },
   semi: { diamDeg: 180, cDeg: 120 },
   same: { aDeg: 218, bDeg: 322, cDeg: 128, dDeg: 52 },
@@ -121,6 +126,7 @@ const SUB_DEFAULTS = Object.freeze({
 const SUB_REASON_MAP = {
   perp: { en: 'line from centre ⊥ chord', zh: '圓心至弦的垂線' },
   equal: { en: 'equal chords, equidistant from centre', zh: '等弦與圓心等距' },
+  bisect: { en: '⊥ bisector of chord passes through centre', zh: '弦的垂直平分線必過圓心' },
   centre: { en: '∠ at centre twice ∠ at ⊙ce', zh: '圓心角兩倍於圓周角' },
   semi: { en: '∠ in semi-circle', zh: '半圓上的圓周角' },
   same: { en: '∠s in same segment', zh: '同弓形內的圓周角' },
@@ -139,6 +145,7 @@ const query = parseWhitelistedQuery(typeof window !== 'undefined' ? window.locat
 const ALL_SUBS = Object.freeze([
   [0, 'perp'],
   [0, 'equal'],
+  [0, 'bisect'],
   [1, 'centre'],
   [1, 'semi'],
   [1, 'same'],
@@ -323,6 +330,16 @@ function computeCurrent() {
       chordC: state.chordC,
       spanDeg: state.spanDeg,
       lockEqual: state.lockEqual,
+    });
+  }
+  if (s === 'bisect') {
+    return solveTwoPerpBisectors({
+      chordA: state.chordA,
+      chordB: state.chordB,
+      chordC: state.chordC,
+      chordD: state.chordD,
+      threePtMode: state.threePtMode,
+      hideCentre: state.hideCentre,
     });
   }
   if (s === 'centre') {
@@ -706,6 +723,9 @@ function renderReasonBar(comp) {
       isTrap = true;
       badgeTxt = tUi(L, 'statusTrap');
     }
+  } else if (state.sub === 'bisect' && comp.isParallel) {
+    isTrap = true;
+    badgeTxt = tUi(L, 'statusParallel');
   } else if (state.sub === 'same' && !comp.sameArc) {
     en = 'opp. ∠s, cyclic quad.';
     zh = '圓內接四邊形對角（已跨弦）';
@@ -772,7 +792,7 @@ function sliderCardHtml(id, lbl, valId, valText, min, max, step, val) {
 }
 
 function getCtrlStructKey() {
-  return `${state.lang}|${state.sub}|${state.offCentre ? 1 : 0}|${state.lockEqual ? 1 : 0}|${state.trapOABC ? 1 : 0}`;
+  return `${state.lang}|${state.sub}|${state.offCentre ? 1 : 0}|${state.lockEqual ? 1 : 0}|${state.trapOABC ? 1 : 0}|${state.threePtMode ? 1 : 0}|${state.hideCentre ? 1 : 0}`;
 }
 
 function syncControlStructure(comp) {
@@ -806,6 +826,28 @@ function syncControlStructure(comp) {
         <input type="checkbox" id="chk-lockeq" ${state.lockEqual ? 'checked' : ''}>
         <span>${tUi(L, 'lblLockEqual')}</span>
       </label>`;
+  } else if (s === 'bisect') {
+    if (state.threePtMode) {
+      cards =
+        sliderCardHtml('rng-chorda', tUi(L, 'lblPtP'), 'val-chorda', formatAngle(state.chordA, 0), 0, 360, 1, Math.round(wrapDeg360(state.chordA))) +
+        sliderCardHtml('rng-chordb', tUi(L, 'lblPtQ'), 'val-chordb', formatAngle(state.chordB, 0), 0, 360, 1, Math.round(wrapDeg360(state.chordB))) +
+        sliderCardHtml('rng-chordd', tUi(L, 'lblPtR'), 'val-chordd', formatAngle(state.chordD, 0), 0, 360, 1, Math.round(wrapDeg360(state.chordD)));
+    } else {
+      cards =
+        sliderCardHtml('rng-chorda', tUi(L, 'lblChordA'), 'val-chorda', formatAngle(state.chordA, 0), 0, 360, 1, Math.round(wrapDeg360(state.chordA))) +
+        sliderCardHtml('rng-chordb', tUi(L, 'lblChordB'), 'val-chordb', formatAngle(state.chordB, 0), 0, 360, 1, Math.round(wrapDeg360(state.chordB))) +
+        sliderCardHtml('rng-chordd', tUi(L, 'lblChordD'), 'val-chordd', formatAngle(state.chordD, 0), 0, 360, 1, Math.round(wrapDeg360(state.chordD)));
+    }
+    actions = `
+      <label class="toggle-row">
+        <input type="checkbox" id="chk-threept" ${state.threePtMode ? 'checked' : ''}>
+        <span>${tUi(L, 'lblThreePtMode')}</span>
+      </label>
+      <label class="toggle-row">
+        <input type="checkbox" id="chk-hidecentre" ${state.hideCentre ? 'checked' : ''}>
+        <span>${tUi(L, 'lblHideCentre')}</span>
+      </label>
+      <button type="button" class="btn trap-btn" id="btn-parallel-trap">${tUi(L, 'btnParallelTrap')}</button>`;
   } else if (s === 'centre') {
     cards =
       sliderCardHtml('rng-adeg', tUi(L, 'lblAngleA'), 'val-adeg', formatAngle(state.aDeg, 0), 0, 360, 1, Math.round(wrapDeg360(state.aDeg))) +
@@ -887,6 +929,37 @@ function syncControlStructure(comp) {
   bindSlider('rng-chorda', (v) => { state.chordA = v; });
   bindSlider('rng-chordb', (v) => { state.chordB = v; });
   bindSlider('rng-chordc', (v) => { state.chordC = v; });
+  bindSlider('rng-chordd', (v) => { state.chordD = v; });
+  bind('chk-threept', 'change', (e) => {
+    stopDemoAnim();
+    state.activePreset = null;
+    state.threePtMode = e.target.checked;
+    if (state.threePtMode) {
+      state.chordA = 142;
+      state.chordB = 208;
+      state.chordD = 48;
+    }
+    markExplored();
+    drawAll();
+  });
+  bind('chk-hidecentre', 'change', (e) => {
+    stopDemoAnim();
+    state.activePreset = null;
+    state.hideCentre = e.target.checked;
+    markExplored();
+    drawAll();
+  });
+  bind('btn-parallel-trap', 'click', () => {
+    stopDemoAnim();
+    state.activePreset = null;
+    state.threePtMode = false;
+    state.chordA = 145;
+    state.chordB = 35;
+    state.chordC = 215;
+    state.chordD = 325;
+    markExplored();
+    drawAll();
+  });
   bindSlider('rng-refx', (v) => { state.refX = v; });
   bind('chk-lockeq', 'change', (e) => { stopDemoAnim(); state.activePreset = null; state.lockEqual = e.target.checked; markExplored(); drawAll(); });
   bindSlider('rng-span', (v) => { state.spanDeg = v; });
@@ -1059,6 +1132,36 @@ function updateReadoutsAndValues(comp) {
     syncSliderControl('rng-span', Math.round(comp.effSpan), 'val-span', formatAngle(comp.effSpan, 0));
     const chk = document.getElementById('chk-lockeq');
     if (chk) chk.checked = Boolean(state.lockEqual);
+  } else if (s === 'bisect') {
+    const lenDp = comp.chordsEqual ? 2 : sepDp(comp.lenAB, comp.lenCD, 2);
+    const l1Lbl = comp.threePtMode ? 'PQ' : 'AB';
+    const l2Lbl = comp.threePtMode ? 'PR' : 'CD';
+    mHtml =
+      metricHtml(l1Lbl, formatNum(comp.lenAB, lenDp)) +
+      metricHtml(l2Lbl, formatNum(comp.lenCD, lenDp)) +
+      metricHtml(
+        tUi(L, 'lblBisectInter'),
+        comp.isParallel ? tUi(L, 'lblParallelOverlap') : (comp.hideCentre ? '?' : 'O(0, 0)'),
+        comp.isParallel ? 'warn' : 'ok',
+      ) +
+      metricHtml(tUi(L, 'lblBisectAngle'), formatAngle(comp.angleBetweenDeg, 1), comp.isParallel ? 'warn' : '');
+    if (comp.isParallel) {
+      fText = L === 'en'
+        ? 'AB ∥ CD  ⇒  L₁ and L₂ coincide (no unique O)'
+        : 'AB ∥ CD  ⇒  兩條中垂線重疊（無唯一圓心）';
+    } else if (comp.threePtMode) {
+      fText = `L₁: ${comp.L1.eq}  |  L₂: ${comp.L2.eq}  ⇒  O(0, 0), r = ${formatNum(comp.r, 0)}`;
+    } else {
+      const sym = comp.chordsEqual ? '=' : '≠';
+      fText = `AB ${sym} CD  ⇒  L₁ ∩ L₂ = ${comp.hideCentre ? '?' : 'O(0, 0)'}`;
+    }
+    syncSliderControl('rng-chorda', Math.round(wrapDeg360(comp.aDeg)), 'val-chorda', formatAngle(comp.aDeg, 0));
+    syncSliderControl('rng-chordb', Math.round(wrapDeg360(comp.bDeg)), 'val-chordb', formatAngle(comp.bDeg, 0));
+    syncSliderControl('rng-chordd', Math.round(wrapDeg360(comp.dDeg)), 'val-chordd', formatAngle(comp.dDeg, 0));
+    const chk3 = document.getElementById('chk-threept');
+    if (chk3) chk3.checked = Boolean(state.threePtMode);
+    const chkh = document.getElementById('chk-hidecentre');
+    if (chkh) chkh.checked = Boolean(state.hideCentre);
   } else if (s === 'centre') {
     const shapeKey = comp.shapeKind === 'arrow' ? 'shapeArrow'
       : comp.shapeKind === 'overlap' ? 'shapeOverlap'
@@ -2023,6 +2126,8 @@ function applyDemoProgress(pPct) {
   } else if (s === 'equal') {
     if (!state.lockEqual) state.spanDeg = 55 + 85 * u;
     else state.chordA = 170 + 70 * u;
+  } else if (s === 'bisect') {
+    state.chordD = 12 + 68 * u;
   } else if (s === 'centre') {
     state.cDeg = 40 + 245 * u;
   } else if (s === 'semi') {
@@ -2202,6 +2307,11 @@ canvas.addEventListener('pointermove', (e) => {
     if (activeHandle === 'A') state.chordA = ang;
     else if (activeHandle === 'B') state.chordB = ang;
     else if (activeHandle === 'C') state.chordC = ang;
+  } else if (state.sub === 'bisect') {
+    if (activeHandle === 'A' || activeHandle === 'P') state.chordA = ang;
+    else if (activeHandle === 'B' || activeHandle === 'Q') state.chordB = ang;
+    else if (activeHandle === 'C') state.chordC = ang;
+    else if (activeHandle === 'D' || activeHandle === 'R') state.chordD = ang;
   } else if (state.sub === 'centre' || state.sub === 'semi') {
     if (activeHandle === 'A') state.aDeg = ang;
     else if (activeHandle === 'B') state.bDeg = ang;

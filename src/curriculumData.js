@@ -202,19 +202,21 @@ export const STATION_NOTES = [
     station: 0,
     title: { zh: '站 1｜弦與圓心', en: 'Station 1 | Chords & Centre' },
     summary: {
-      zh: '圓心垂直於弦必平分弦（可配畢氏定理 r² = d² + (AB/2)² 計長度）。切記：一定要同時滿足「過圓心」同「垂直」，兩條件缺一不可！',
-      en: 'A perpendicular from the centre to a chord bisects it (pair with Pythagoras r² = d² + (AB/2)²). Both "from centre" and "perpendicular" are strictly required.',
+      zh: '圓心垂直於弦必平分弦（可配畢氏定理 r² = d² + (AB/2)² 計長度）。切記：一定要同時滿足「過圓心」同「垂直」；反過來，任意兩條唔平行嘅弦（唔使一樣長！），佢哋嘅垂直平分線交點永遠就係圓心 O。',
+      en: 'A perpendicular from the centre to a chord bisects it (pair with Pythagoras r² = d² + (AB/2)²). Both "from centre" and "perpendicular" are strictly required; conversely, the perpendicular bisectors of any two non-parallel chords (equal length NOT needed!) always intersect at centre O.',
     },
     bullets: {
       zh: [
         '垂徑三選二：過圓心、⊥ 弦、平分弦，知其中兩個即可推第三個。',
         '反例開關：點 P 偏離圓心時，AF ≠ FB，唔可以寫平分弦。',
         '等弦等距：同圓／等圓內，弦愈接近圓心愈長，最大弦就係直徑。',
+        '兩弦定圓心（銜接圓方程）：唔使等長！只要兩條弦唔平行，聯立兩條垂直平分線即可求出圓心 O（常見於三點 P, Q, R 定圓長題）。',
       ],
       en: [
         'Two-of-three rule: through centre, perpendicular to chord, and bisecting chord.',
         'Counterexample toggle: if P moves off O, AF ≠ FB so bisection fails.',
         'Equal chords are equidistant from O; closer chords are strictly longer (diameter is max).',
+        'Two perp. bisectors locate O (Circle Eq. bridge): equal length is NOT required — for any 3 non-collinear points P, Q, R, solve the perp. bisectors of PQ and PR simultaneously.',
       ],
     },
   },
@@ -346,10 +348,24 @@ export const TRAP_CARDS = [
     },
     jump: { station: 2, sub: 'concyclic', patch: { aDeg: 148, bDeg: 224, cDeg: 326, dx: 3.35, dy: 3.7 } },
   },
+  {
+    id: 'trap_bisect_len',
+    title: { zh: '伏位 6｜以為等弦先搵到圓心', en: 'Trap 6 | Thinking Chords Must Be Equal' },
+    why: {
+      zh: '學生常將「等弦等距」同「弦的垂直平分線」撈亂，誤以為兩條弦要一樣長，中垂線先會交喺圓心 O；另一盲點係揀咗兩條平行弦，結果兩線重疊搵唔到唯一點。',
+      en: 'Students confuse equal chords with perp. bisectors, wrongly assuming AB = CD is required for their bisectors to meet at O — or pick parallel chords whose bisectors coincide.',
+    },
+    fix: {
+      zh: '3 步解圓方程求圓心：① 揀兩條唔平行嘅弦（唔使等長！）PQ, PR ② 寫兩條中垂線方程 ③ 聯立求解交點即圓心 O。',
+      en: '3-step Circle Eq. method: (1) pick two non-parallel chords PQ, PR (unequal length is fine!), (2) write both perp. bisectors, (3) solve simultaneously for centre O.',
+    },
+    jump: { station: 0, sub: 'bisect', patch: { threePtMode: true, hideCentre: false, chordA: 142, chordB: 208, chordD: 48 } },
+  },
 ];
 
 export const GLOSSARY_TERMS = [
   { zh: '弦', en: 'Chord', desc: { zh: '連接圓周上兩點的線段', en: 'Line segment joining two points on a circle' } },
+  { zh: '弦的垂直平分線', en: '⊥ bisector of chord passes through centre', desc: { zh: '任意兩條唔平行嘅弦（唔使等長），垂直平分線交點必為圓心 O', en: 'The perp. bisectors of any two non-parallel chords (need not be equal) intersect at centre O' } },
   { zh: '圓心角兩倍於圓周角', en: '∠ at centre twice ∠ at ⊙ce', desc: { zh: '對應同一段弧時圓心角為圓周角兩倍', en: 'Central angle is twice inscribed angle on same arc' } },
   { zh: '半圓上的圓周角', en: '∠ in semi-circle', desc: { zh: '直徑所對之圓周角必為 90°（端點除外）', en: 'Angle subtended by a diameter equals 90° (endpoints excluded)' } },
   { zh: '同弓形內的圓周角', en: '∠s in same segment', desc: { zh: '同一條弦同側的圓周角相等', en: 'Inscribed angles on the same side of a chord are equal' } },
@@ -634,6 +650,40 @@ export const QUIZ_MC = [
     explain: {
       zh: '先用 △PQR 內角和：∠PQR = 180° − 64° − 55° = 61°，再由 ∠ in alt. segment 得 ∠T_L PR = 61°。',
       en: 'In △PQR, ∠PQR = 180° − 64° − 55° = 61°. By ∠ in alt. segment, ∠T_L PR = 61°.',
+    },
+  },
+  {
+    id: 'MC17',
+    station: 0,
+    sub: 'bisect',
+    patch: { threePtMode: false, hideCentre: false, chordA: 142, chordB: 208, chordC: 290, chordD: 48 },
+    prompt: {
+      zh: '同一個圓入面有兩條唔平行嘅弦，長度分別為 6 cm 同 10 cm（唔等長）。佢哋兩條垂直平分線嘅交點喺邊度？',
+      en: 'Two non-parallel chords of lengths 6 cm and 10 cm lie in the same circle (unequal lengths). Where do their perpendicular bisectors intersect?',
+    },
+    options: ['較長弦的中點', '較短弦的中點', '圓心 O', '無法確定（要等長先得）'],
+    answer: 2,
+    reason: '⊥ bisector of chord passes through centre',
+    explain: {
+      zh: '任意一條弦（唔理長度）嘅垂直平分線都必過圓心 O。只要兩條弦唔平行，交點一定鎖死圓心 O，完全唔使等長！',
+      en: 'The perpendicular bisector of ANY chord passes through centre O regardless of chord length. As long as the two chords are non-parallel, they intersect at O.',
+    },
+  },
+  {
+    id: 'MC18',
+    station: 0,
+    sub: 'bisect',
+    patch: { threePtMode: true, hideCentre: false, chordA: 142, chordB: 208, chordD: 48 },
+    prompt: {
+      zh: '【原創圓方程題】已知圓 C 通過 P(0, 6)、Q(6, 6) 及 R(8, 2)。求弦 PQ 及 QR 垂直平分線的交點（即圓 C 圓心）。',
+      en: '[Original Circle Eq.] Circle C passes through P(0, 6), Q(6, 6) and R(8, 2). Find the intersection of the perp. bisectors of PQ and QR (the centre of C).',
+    },
+    options: ['(3, 2)', '(3, 4)', '(4, 2)', '(4, 3)'],
+    answer: 0,
+    reason: '⊥ bisector of chord passes through centre',
+    explain: {
+      zh: 'PQ 為水平線，中點 (3, 6)，中垂線係 x = 3；QR 中點 (7, 4)、斜率 −2，中垂線斜率 1/2 ⇒ x − 2y + 1 = 0。聯立得 x = 3, y = 2，即圓心 (3, 2)，半徑 r = 5。',
+      en: 'PQ is horizontal with midpoint (3, 6) ⇒ perp. bisector x = 3. QR has midpoint (7, 4) and slope −2 ⇒ perp. slope 1/2 ⇒ x − 2y + 1 = 0. Solving simultaneously yields centre (3, 2) with r = 5.',
     },
   },
 ];
