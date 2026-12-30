@@ -12,6 +12,20 @@
       "commercialSafe": true
     },
     {
+      "path": "assets/fonts/lxgw-wenkai-tc-regular.woff2",
+      "kind": "font",
+      "source": "LXGW WenKai TC v1.530 Regular (self-hosted subsetted WOFF2)",
+      "license": "SIL Open Font License 1.1",
+      "commercialSafe": true
+    },
+    {
+      "path": "assets/fonts/lxgw-wenkai-tc-medium.woff2",
+      "kind": "font",
+      "source": "LXGW WenKai TC v1.530 Medium (self-hosted subsetted WOFF2)",
+      "license": "SIL Open Font License 1.1",
+      "commercialSafe": true
+    },
+    {
       "path": "assets/logo/Uniplus_Edu_Logo_transparent.png",
       "kind": "brand-logo",
       "source": "Uni+ Education 薈進教育 (official brand asset)",

@@ -3140,6 +3140,9 @@ window.__film = {
 
 // Initial render & async audio manifest hydration (graceful silent fallback if offline/missing)
 drawAll();
+if (document.fonts && document.fonts.ready) {
+  document.fonts.ready.then(() => { drawCanvasOnly(); }).catch(() => {});
+}
 ensureTutorAnimLoop();
 tourAudio.loadManifest('./audio/manifest.json').then((manifestData) => {
   if (manifestData && applyAudioManifestTimings(manifestData)) {
