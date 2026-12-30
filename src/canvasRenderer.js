@@ -314,7 +314,7 @@ function drawArrowHead(ctx, tip, dirAngleRad, sz, col) {
 
 function drawPill(ctx, x, y, text, fg, bg, bd, fs = 12.5, padX = 7, padY = 3.5) {
   ctx.save();
-  ctx.font = `800 ${fs}px "PingFang HK", "Noto Sans HK", ui-monospace, Menlo, monospace`;
+  ctx.font = `800 ${fs}px "LXGW WenKai TC", "PingFang HK", "Noto Sans HK", ui-monospace, Menlo, monospace`;
   const w = ctx.measureText(text).width + padX * 2;
   const h = fs + padY * 2;
   const rx = x - w / 2;
@@ -343,7 +343,7 @@ function drawVertexLabel(ctx, p, cx, cy, label, off, col, pal, fs = 14) {
   const lx = p.x + (dx / L) * off;
   const ly = p.y + (dy / L) * off;
   ctx.save();
-  ctx.font = `900 ${fs}px "PingFang HK", "Noto Sans HK", system-ui, sans-serif`;
+  ctx.font = `900 ${fs}px "LXGW WenKai TC", "PingFang HK", "Noto Sans HK", system-ui, sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.shadowColor = pal.shadow;
@@ -405,7 +405,7 @@ function clipRayToRect(origin, target, rect, minLen = 28) {
 
 function measurePillSize(ctx, text, fs, padX = 7, padY = 3.5) {
   ctx.save();
-  ctx.font = `800 ${fs}px "PingFang HK", "Noto Sans HK", ui-monospace, Menlo, monospace`;
+  ctx.font = `800 ${fs}px "LXGW WenKai TC", "PingFang HK", "Noto Sans HK", ui-monospace, Menlo, monospace`;
   const w = ctx.measureText(String(text)).width + padX * 2;
   ctx.restore();
   return { w, h: fs + padY * 2 };
@@ -413,7 +413,7 @@ function measurePillSize(ctx, text, fs, padX = 7, padY = 3.5) {
 
 function measureLabelSize(ctx, text, fs = 14) {
   ctx.save();
-  ctx.font = `900 ${fs}px "PingFang HK", "Noto Sans HK", system-ui, sans-serif`;
+  ctx.font = `900 ${fs}px "LXGW WenKai TC", "PingFang HK", "Noto Sans HK", system-ui, sans-serif`;
   const w = ctx.measureText(String(text)).width + 4;
   ctx.restore();
   return { w, h: fs + 4 };
@@ -683,7 +683,7 @@ class AnnotationManager {
     for (const item of placed) {
       if (item.kind !== 'label') continue;
       this.ctx.save();
-      this.ctx.font = `900 ${item.fs}px "PingFang HK", "Noto Sans HK", system-ui, sans-serif`;
+      this.ctx.font = `900 ${item.fs}px "LXGW WenKai TC", "PingFang HK", "Noto Sans HK", system-ui, sans-serif`;
       this.ctx.textAlign = 'center';
       this.ctx.textBaseline = 'middle';
       this.ctx.shadowColor = item.pal.shadow;

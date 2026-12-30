@@ -33,6 +33,22 @@
   font-display: swap;
   src: url("./assets/fonts/caveat.woff2") format("woff2");
 }
+@font-face {
+  font-family: "LXGW WenKai TC";
+  font-style: normal;
+  font-weight: 100 500;
+  font-display: swap;
+  src: url("./assets/fonts/lxgw-wenkai-tc-regular.woff2") format("woff2");
+  unicode-range: U+3000-303F, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FF00-FFEF;
+}
+@font-face {
+  font-family: "LXGW WenKai TC";
+  font-style: normal;
+  font-weight: 600 900;
+  font-display: swap;
+  src: url("./assets/fonts/lxgw-wenkai-tc-medium.woff2") format("woff2");
+  unicode-range: U+3000-303F, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FF00-FFEF;
+}
 :root {
   color-scheme: dark;
   --bg: #070605;
@@ -71,8 +87,8 @@
   --ok-bg: rgba(16, 46, 34, 0.88);
   --ok-bd: rgba(140, 226, 176, 0.56);
   --ok-ink: #c6f8dc;
-  --hand: "Caveat", "BiauKai", "Kaiti SC", "STKaiti", "KaiTi", "DFKai-SB", "Noto Serif TC", serif;
-  --ui: "PingFang HK", "Noto Sans HK", "Microsoft JhengHei", "Noto Sans TC", system-ui, -apple-system, sans-serif;
+  --hand: "Caveat", "LXGW WenKai TC", "BiauKai", "Kaiti SC", "STKaiti", "KaiTi", "DFKai-SB", "Noto Serif TC", serif;
+  --ui: "LXGW WenKai TC", "PingFang HK", "Noto Sans HK", "Microsoft JhengHei", "Noto Sans TC", system-ui, -apple-system, sans-serif;
   --mono: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
   --wa-safe: 76px;
 }
@@ -202,11 +218,19 @@ button { cursor: pointer; }
   overflow: hidden; text-overflow: ellipsis; line-height: 1.1; min-width: 0;
 }
 .brand h1 .title-dot {
-  font-family: "PingFang HK", "Noto Sans HK", "Microsoft JhengHei", system-ui, sans-serif;
-  font-size: 1.12em;
-  line-height: 1;
-  vertical-align: 0.02em;
-  margin: 0 2px;
+  display: inline-block;
+  width: 0.25em;
+  height: 0.25em;
+  border-radius: 50%;
+  background: currentColor;
+  font-size: 1em;
+  line-height: 0;
+  overflow: hidden;
+  text-indent: 200%;
+  white-space: nowrap;
+  letter-spacing: 0;
+  vertical-align: 0.218em;
+  margin: 0 0.28em 0 0.23em;
 }
 .top-logo {
   height: 24px; width: auto; object-fit: contain; flex: 0 0 auto;
