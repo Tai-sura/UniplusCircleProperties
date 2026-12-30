@@ -311,6 +311,134 @@ export function solveEqualChords({
   };
 }
 
+function formatLineEq(a, b, c) {
+  const parts = [];
+  const nearZero = (v) => Math.abs(v) < 0.005;
+  const pushTerm = (coeff, sym) => {
+    if (nearZero(coeff)) return;
+    const absStr = Math.abs(coeff - 1) < 0.005 && sym
+      ? ''
+      : Math.abs(coeff + 1) < 0.005 && sym
+        ? ''
+        : Math.abs(coeff).toFixed(2).replace(/\.00$/, '');
+    if (parts.length === 0) {
+      parts.push(`${coeff < 0 ? '−' : ''}${absStr}${sym}`);
+    } else {
+      parts.push(`${coeff < 0 ? ' − ' : ' + '}${absStr}${sym}`);
+    }
+  };
+  pushTerm(a, 'x');
+  pushTerm(b, 'y');
+  if (parts.length === 0) return '0 = 0';
+  const rhs = -c;
+  const rhsStr = nearZero(rhs) ? '0' : `${rhs < 0 ? '−' : ''}${Math.abs(rhs).toFixed(2).replace(/\.00$/, '')}`;
+  return `${parts.join('')} = ${rhsStr}`;
+}
+
+export function solveTwoPerpBisectors({
+  chordA = 142,
+  chordB = 208,
+  chordC = 290,
+  chordD = 48,
+  threePtMode = false,
+  hideCentre = false,
+  r = 5,
+} = {}) {
+  const minSep = 24;
+  const aDeg = normDeg(chordA);
+  let bDeg = normDeg(chordB);
+  let cDeg = normDeg(chordC);
+  let dDeg = normDeg(chordD);
+
+  if (threePtMode) {
+    bDeg = clampAwayFrom(bDeg, [aDeg], minSep);
+    dDeg = clampAwayFrom(dDeg, [aDeg, bDeg], minSep);
+    cDeg = aDeg;
+  } else {
+    if (Math.abs(signedAngleDiffDeg(aDeg, bDeg)) < minSep) {
+      const s = signedAngleDiffDeg(aDeg, bDeg) >= 0 ? 1 : -1;
+      bDeg = normDeg(aDeg + s * minSep);
+    }
+    if (Math.abs(signedAngleDiffDeg(cDeg, dDeg)) < minSep) {
+      const s = signedAngleDiffDeg(cDeg, dDeg) >= 0 ? 1 : -1;
+      dDeg = normDeg(cDeg + s * minSep);
+    }
+  }
+
+  const O = { x: 0, y: 0 };
+  const A = ptOnCircle(0, 0, r, aDeg);
+  const B = ptOnCircle(0, 0, r, bDeg);
+  const C = threePtMode ? { x: A.x, y: A.y } : ptOnCircle(0, 0, r, cDeg);
+  const D = ptOnCircle(0, 0, r, dDeg);
+  const M1 = { x: (A.x + B.x) / 2, y: (A.y + B.y) / 2 };
+  const M2 = { x: (C.x + D.x) / 2, y: (C.y + D.y) / 2 };
+
+  const makePerpBisector = (U, V, M) => {
+    const nx = V.x - U.x;
+    const ny = V.y - U.y;
+    const nLen = Math.hypot(nx, ny) || 1;
+    let a = nx / nLen;
+    let b = ny / nLen;
+    if (a < -1e-9 || (Math.abs(a) <= 1e-9 && b < 0)) {
+      a = -a;
+      b = -b;
+    }
+    const c = -(a * M.x + b * M.y);
+    const dir = { x: -b, y: a };
+    return { a, b, c, dir, eq: formatLineEq(a, b, c) };
+  };
+
+  const L1 = makePerpBisector(A, B, M1);
+  const L2 = makePerpBisector(C, D, M2);
+  const lenAB = dist(A, B);
+  const lenCD = dist(C, D);
+  const chordsEqual = Math.abs(lenAB - lenCD) < 0.05;
+
+  const det = L1.a * L2.b - L2.a * L1.b;
+  const crossVal = Math.abs(det);
+  const dotVal = Math.abs(L1.a * L2.a + L1.b * L2.b);
+  const angleBetweenDeg = radToDeg(Math.atan2(crossVal, dotVal));
+  const isParallel = angleBetweenDeg < 3.0;
+  const isUniqueCentre = !isParallel;
+
+  let intersection = null;
+  let centreErr = Infinity;
+  if (!isParallel && Math.abs(det) > PRECISION_POLICY.eps) {
+    const ix = (L1.b * L2.c - L2.b * L1.c) / det;
+    const iy = (L2.a * L1.c - L1.a * L2.c) / det;
+    intersection = { x: ix, y: iy };
+    centreErr = dist(intersection, O);
+  }
+
+  return {
+    kind: 'bisect',
+    r,
+    aDeg,
+    bDeg,
+    cDeg,
+    dDeg,
+    threePtMode: Boolean(threePtMode),
+    hideCentre: Boolean(hideCentre),
+    O,
+    A,
+    B,
+    C,
+    D,
+    M1,
+    M2,
+    lenAB,
+    lenCD,
+    chordsEqual,
+    L1,
+    L2,
+    angleBetweenDeg,
+    isParallel,
+    isUniqueCentre,
+    intersection,
+    centreErr,
+  };
+}
+
 /* =====================================================================
  * Station 2 — Centre Angle, Semicircle & Same Segment
  * ===================================================================== */

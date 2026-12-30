@@ -55,7 +55,7 @@ export const STORAGE_KEY = 'uniplus_circle_properties_v1';
 export const STORAGE_SCHEMA_VERSION = 1;
 
 export const STATION_SUBS = Object.freeze({
-  0: ['perp', 'equal'],
+  0: ['perp', 'equal', 'bisect'],
   1: ['centre', 'semi', 'same'],
   2: ['opp', 'ext', 'concyclic'],
   3: ['rad', 'kite', 'alt'],
@@ -64,6 +64,7 @@ export const STATION_SUBS = Object.freeze({
 const SUB_TO_STATION = {
   perp: 0,
   equal: 0,
+  bisect: 0,
   centre: 1,
   semi: 1,
   same: 1,
@@ -86,6 +87,7 @@ const NUMERIC_ALLOWLIST = {
   chordA: [0, 360],
   chordB: [0, 360],
   chordC: [0, 360],
+  chordD: [0, 360],
   spanDeg: [30, 180],
   diamDeg: [0, 360],
   refX: [-3.2, 3.2],
@@ -98,14 +100,14 @@ const NUMERIC_ALLOWLIST = {
 };
 
 const ENUM_ALLOWLIST = {
-  sub: ['perp', 'equal', 'centre', 'semi', 'same', 'opp', 'ext', 'concyclic', 'rad', 'kite', 'alt'],
+  sub: ['perp', 'equal', 'bisect', 'centre', 'semi', 'same', 'opp', 'ext', 'concyclic', 'rad', 'kite', 'alt'],
   theme: ['dark', 'light'],
   lang: ['zh-HK', 'en'],
   preset: ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8'],
   side: ['left', 'right'],
 };
 
-const BOOL_ALLOWLIST = ['trapOABC', 'offCentre', 'lockEqual', 'theatre', 'debug', 'tour', 'voice', 'tutor'];
+const BOOL_ALLOWLIST = ['trapOABC', 'offCentre', 'lockEqual', 'threePtMode', 'hideCentre', 'theatre', 'debug', 'tour', 'voice', 'tutor'];
 
 export function parseWhitelistedQuery(search = '') {
   const out = { patch: {}, station: null, sub: null, theme: null, lang: null, theatre: null, tour: null, voice: null, tutor: null, preset: null, debug: false };

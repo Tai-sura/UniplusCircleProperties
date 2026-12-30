@@ -345,6 +345,55 @@ export const TOUR_BEATS = Object.freeze([
       en: 'Now unlock and stretch chord CD wider: as the chord grows, its distance from O shrinks! [[Closer chords are longer]], and the longest chord is the [[diameter]].',
     },
   },
+  {
+    id: 'c0-5',
+    station: 0,
+    sub: 'bisect',
+    dur: 16.0,
+    mascot: 'think',
+    flags: { threePtMode: false, hideCentre: false },
+    from: { chordA: 142, chordB: 208, chordC: 290, chordD: 48 },
+    to: { chordA: 132, chordB: 212, chordC: 290, chordD: 56 },
+    keyframes: [
+      { u: 0.00, params: { chordA: 142, chordB: 208, chordC: 290, chordD: 48 }, flags: { threePtMode: false, hideCentre: false } },
+      { u: 0.34, params: { chordA: 142, chordB: 208, chordC: 290, chordD: 24 }, flags: { threePtMode: false, hideCentre: false }, ease: 'smooth' },
+      { u: 0.56, params: { chordA: 142, chordB: 208, chordC: 290, chordD: 24 }, flags: { threePtMode: true, hideCentre: false } },
+      { u: 0.84, params: { chordA: 132, chordB: 212, chordC: 290, chordD: 56 }, flags: { threePtMode: true, hideCentre: false }, ease: 'smooth' },
+      { u: 1.00, params: { chordA: 132, chordB: 212, chordC: 290, chordD: 56 }, flags: { threePtMode: true, hideCentre: false } },
+    ],
+    effects: [
+      { u0: 0.00, u1: 0.56, kind: 'bisect_build' },
+      { u0: 0.56, u1: 1.00, kind: 'bisect_lock_O' },
+    ],
+    kpiPulse: [
+      { u0: 0.08, u1: 0.32, indices: [0, 1] },
+      { u0: 0.32, u1: 0.56, indices: [2], formula: true },
+      { u0: 0.56, u1: 0.90, indices: [2, 3], formula: true, reason: true },
+    ],
+    mascotCues: [
+      { u: 0.00, mood: 'think', anim: '' },
+      { u: 0.34, mood: 'happy', anim: 'pop' },
+      { u: 0.56, mood: 'happy', anim: '' },
+    ],
+    clauses: {
+      zh: [
+        { u: 0.00, text: '千祈唔好同[[等弦等距]]撈亂！想求圓心，兩條弦[[唔使一樣長]]。' },
+        { u: 0.30, text: '只要兩條弦唔平行，[[垂直平分線交點]]永遠都係圓心 [[O]] 嘅位置！' },
+        { u: 0.56, text: '近年 DSE [[圓方程]]常考畀三點求圓心——就係[[聯立兩條中垂線]]！' },
+        { u: 0.84, text: '鎖實圓心之後，即刻去第 2 站睇圓心角！' },
+      ],
+      en: [
+        { u: 0.00, text: 'Do not confuse this with [[equal chords]]! Two chords [[need not be equal]] to locate O.' },
+        { u: 0.30, text: 'As long as they are non-parallel, their [[perp. bisectors intersect at centre O]]!' },
+        { u: 0.56, text: 'Recent DSE [[equation of circle]] questions give 3 points — [[solve both bisectors]]!' },
+        { u: 0.84, text: 'With centre [[O]] locked in, let us jump to Station 2!' },
+      ],
+    },
+    subText: {
+      zh: '千祈唔好同[[等弦等距]]撈亂！想求圓心，兩條弦完全[[唔使一樣長]]。只要兩條弦唔平行，佢哋嘅[[垂直平分線交點]]永遠都係圓心 [[O]] 嘅位置。近年 DSE [[圓方程]]常考畀三點求圓心，其實就係[[聯立兩條弦嘅垂直平分線]]！鎖實圓心之後，去第 2 站睇圓心角！',
+      en: 'Do not confuse this with [[equal chords]]! To locate the centre, the two chords [[do not need the same length]]. As long as they are non-parallel, the intersection of their [[perpendicular bisectors]] is always centre [[O]]. Recent DSE [[equation of circle]] questions give 3 points — simply [[solve both perp. bisectors simultaneously]]! With centre O locked in, let us move to Station 2!',
+    },
+  },
 
   // Station 2 — Centre, Semicircle & Same Segment
   {

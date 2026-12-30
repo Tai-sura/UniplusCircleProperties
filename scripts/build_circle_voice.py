@@ -656,8 +656,9 @@ def audit_manifest(manifest: dict) -> dict:
             errors.append(f"{tid}: unknown track group '{group}'")
         if not tts or not tts.strip():
             errors.append(f"{tid}: empty ttsInput")
-        if len(cues) != 4:
-            errors.append(f"{tid}: expected 4 cues, found {len(cues)}")
+        expected_cues = 5 if t.get("sceneIdx") == 0 else 4
+        if len(cues) != expected_cues:
+            errors.append(f"{tid}: expected {expected_cues} cues, found {len(cues)}")
 
         tts_items = [(tid, tts)]
         for ci, cue in enumerate(cues):
@@ -1086,6 +1087,9 @@ def build_review_html(manifest: dict, dry_run_smoke: dict | None = None) -> Path
         )
 
     total_tracks = len(manifest["tracks"])
+    zh_cues = sum(len(t.get("cues") or []) for t in manifest["tracks"] if t.get("track") == "tour_zh")
+    en_cues = sum(len(t.get("cues") or []) for t in manifest["tracks"] if t.get("track") == "tour_en")
+    cues_label = f"{zh_cues} 節" if zh_cues == en_cues else f"中 {zh_cues}／英 {en_cues} 節"
     out_html = ROOT / "voice-review.html"
     out_html.write_text(
         f"""<!DOCTYPE html>
@@ -1154,10 +1158,10 @@ def build_review_html(manifest: dict, dry_run_smoke: dict | None = None) -> Path
     </div>
     <a class="back" href="./index.html">← 返回 Uni+ 圓•宇宙</a>
   </div>
-  <h1>Uni+ 圓•宇宙 V1.1 — 雙語語音試聽審核頁（{total_tracks} 軌 · 16 節）</h1>
+  <h1>Uni+ 圓•宇宙 V1.1 — 雙語語音試聽審核頁（{total_tracks} 軌 · {cues_label}）</h1>
   <div class="sub">粵語女聲：<code>Cantonese_ProfessionalHost（F)</code> @ 1.02× · 英文男聲：<code>English_WiseScholar</code> @ 1.00× · 母帶標準：-20.5 LUFS（Peak ≤ -1.5 dBFS · 48 kHz / 128 kbps / Mono）</div>
   <div class="checklist">
-    <strong>重點耳審詞清單：</strong>① <code>設線／設點／設弦角</code>（切線／切點／切弦角，確認讀 cit3）；② <code>誰線／誰值</code>（垂線／垂直，確認讀 seoi4 zik6）；③ <code>值角</code>（直角，確認讀 zik6 gok3）；④ <code>重疊形</code>（確認讀 cung4 dip6）；⑤ <code>對稱</code>（確認讀 deoi3 cing3）；⑥ <code>眾服</code>（中伏，確認讀 zung3 fuk6）；⑦ <code>四點共圓</code> 及各單字母頂點（O / A / B / C / D / E / F / K / P / S）。
+    <strong>重點耳審詞清單：</strong>① <code>誰值平分線／平行／撈亂／圓方程／聯立／DSE</code>（新增 <code>c0-5</code>）；② <code>設線／設點／設弦角</code>（確認讀 cit3）；③ <code>誰線／誰值／值角</code>（確認讀 seoi4 zik6 gok3）；④ <code>重疊形</code>（cung4 dip6）；⑤ <code>對稱</code>（deoi3 cing3）；⑥ <code>眾服</code>（zung3 fuk6）；⑦ <code>圓心 O</code> 及各單字母頂點。
   </div>
   <div class="toolbar">
     <span style="font-size:12.5px;color:#c4b296;">全域語速：</span>

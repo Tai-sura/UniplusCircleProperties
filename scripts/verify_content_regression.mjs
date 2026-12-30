@@ -68,9 +68,9 @@ for (const rel of runtimeFiles) {
 
 // 5b. Validate guided tour timeline & audio manifest
 const { TOUR_BEATS, STATION_COUNT } = await import(pathToFileURL(path.join(ROOT, 'src', 'storyTour.js')).href);
-const validSubs = new Set(['perp', 'equal', 'centre', 'semi', 'same', 'opp', 'ext', 'concyclic', 'rad', 'kite', 'alt']);
+const validSubs = new Set(['perp', 'equal', 'bisect', 'centre', 'semi', 'same', 'opp', 'ext', 'concyclic', 'rad', 'kite', 'alt']);
 if (STATION_COUNT !== 4) fail(`Expected 4 tour stations, got ${STATION_COUNT}`);
-if (!Array.isArray(TOUR_BEATS) || TOUR_BEATS.length !== 16) fail(`Expected 16 tour beats, got ${TOUR_BEATS?.length}`);
+if (!Array.isArray(TOUR_BEATS) || TOUR_BEATS.length !== 17) fail(`Expected 17 tour beats, got ${TOUR_BEATS?.length}`);
 for (const b of TOUR_BEATS || []) {
   if (!b.id || b.station < 0 || b.station > 3 || !validSubs.has(b.sub)) fail(`Invalid tour beat ${b.id}`);
   if (!b.subText?.zh || !b.subText?.en) fail(`Missing bilingual subtitle in beat ${b.id}`);
@@ -86,7 +86,8 @@ if (fs.existsSync(audioManifestPath)) {
     if (!fs.existsSync(path.join(ROOT, tr.outFile))) fail(`Missing MP3 file: ${tr.outFile}`);
     if (tr.lufs < -21.2 || tr.lufs > -19.8) fail(`Audio LUFS out of range for ${tr.id}: ${tr.lufs}`);
     if (tr.peakDbfs > -1.5) fail(`Audio peak too hot for ${tr.id}: ${tr.peakDbfs}`);
-    if (!Array.isArray(tr.cuesTiming) || tr.cuesTiming.length !== 4) fail(`Expected 4 cuesTiming in ${tr.id}`);
+    const expectedCues = tr.sceneIdx === 0 ? 5 : 4;
+    if (!Array.isArray(tr.cuesTiming) || tr.cuesTiming.length !== expectedCues) fail(`Expected ${expectedCues} cuesTiming in ${tr.id}`);
   }
 } else {
   fail('Missing audio/manifest.json');
@@ -105,7 +106,7 @@ if (STATION_NOTES.length !== 4) fail(`Expected 4 station notes, got ${STATION_NO
 for (const sn of STATION_NOTES) {
   if (!sn.title.zh || !sn.title.en || !sn.summary.zh || !sn.summary.en) fail(`Incomplete note S${sn.station}`);
 }
-if (TRAP_CARDS.length !== 5) fail(`Expected 5 trap cards, got ${TRAP_CARDS.length}`);
+if (TRAP_CARDS.length !== 6) fail(`Expected 6 trap cards, got ${TRAP_CARDS.length}`);
 for (const tc of TRAP_CARDS) {
   if (!tc.title.zh || !tc.title.en || !tc.why.zh || !tc.fix.en) fail(`Incomplete trap ${tc.id}`);
 }
@@ -113,7 +114,7 @@ if (GLOSSARY_TERMS.length < 10) fail(`Too few glossary terms: ${GLOSSARY_TERMS.l
 for (const g of GLOSSARY_TERMS) {
   if (!g.zh || !g.en || !g.desc.zh || !g.desc.en) fail(`Incomplete glossary ${g.en}`);
 }
-if (QUIZ_MC.length !== 16) fail(`Expected 16 MC items, got ${QUIZ_MC.length}`);
+if (QUIZ_MC.length !== 18) fail(`Expected 18 MC items, got ${QUIZ_MC.length}`);
 for (const mc of QUIZ_MC) {
   if (mc.options.length !== 4 || mc.answer < 0 || mc.answer > 3) fail(`Invalid MC ${mc.id}`);
   if (!mc.prompt.zh || !mc.prompt.en || !mc.explain.zh || !mc.explain.en) fail(`Incomplete MC ${mc.id}`);

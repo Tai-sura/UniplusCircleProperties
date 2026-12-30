@@ -331,6 +331,24 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
             errors.append(f"{browser_name}: #chk-lockeq did not unlock")
         drag_slider_check("rng-span", "val-span", 0.20, 0.85, 30.0, "equal:span")
 
+        page.evaluate("() => window.__sim.goTo(0, 'bisect', { threePtMode: false, hideCentre: false, chordA: 142, chordB: 208, chordC: 290, chordD: 48 })")
+        drag_slider_check("rng-chordd", "val-chordd", 0.15, 0.80, 50.0, "bisect:chordd")
+        page.click("#chk-threept")
+        if not page.evaluate("() => window.__sim.getState().threePtMode"):
+            errors.append(f"{browser_name}: #chk-threept did not toggle ON")
+        page.click("#chk-threept")
+        if page.evaluate("() => window.__sim.getState().threePtMode"):
+            errors.append(f"{browser_name}: #chk-threept did not toggle OFF")
+        page.click("#chk-hidecentre")
+        if not page.evaluate("() => window.__sim.getState().hideCentre"):
+            errors.append(f"{browser_name}: #chk-hidecentre did not toggle ON")
+        page.click("#chk-hidecentre")
+        if page.evaluate("() => window.__sim.getState().hideCentre"):
+            errors.append(f"{browser_name}: #chk-hidecentre did not toggle OFF")
+        page.click("#btn-parallel-trap")
+        if not page.evaluate("() => window.__sim.getComputed().isParallel"):
+            errors.append(f"{browser_name}: #btn-parallel-trap did not trigger parallel degenerate state")
+
         # Station 1: centre aDeg/cDeg, semi diamDeg/cDeg, same aDeg/dDeg
         page.evaluate("() => window.__sim.goTo(1, 'centre', { cDeg: 90 })")
         drag_slider_check("rng-adeg", "val-adeg", 0.25, 0.75, 50.0, "centre:adeg")
@@ -767,7 +785,7 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
         })();
         """
         sub_to_st = {
-            "perp": 0, "equal": 0,
+            "perp": 0, "equal": 0, "bisect": 0,
             "centre": 1, "semi": 1, "same": 1,
             "opp": 2, "ext": 2, "concyclic": 2,
             "rad": 3, "kite": 3, "alt": 3,
@@ -782,6 +800,10 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
             ("equal_default", "equal", {}),
             ("equal_close", "equal", {"chordA": 120, "chordB": 210, "chordC": 125}),
             ("equal_diam", "equal", {"lockEqual": False, "chordA": 0, "chordB": 175, "chordC": 90, "spanDeg": 180}),
+            ("bisect_default", "bisect", {"threePtMode": False, "hideCentre": False}),
+            ("bisect_3pt", "bisect", {"threePtMode": True, "hideCentre": False}),
+            ("bisect_blind", "bisect", {"threePtMode": False, "hideCentre": True}),
+            ("bisect_parallel", "bisect", {"threePtMode": False, "chordA": 145, "chordB": 35, "chordC": 215, "chordD": 325}),
             ("centre_default", "centre", {}),
             ("centre_close_ca", "centre", {"aDeg": 215, "bDeg": 325, "cDeg": 195}),
             ("semi_default", "semi", {}),
@@ -815,6 +837,8 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
         mobile_cases = [
             ("perp_default", "perp", {}),
             ("equal_default", "equal", {}),
+            ("bisect_default", "bisect", {"threePtMode": False, "hideCentre": False}),
+            ("bisect_3pt", "bisect", {"threePtMode": True, "hideCentre": False}),
             ("centre_default", "centre", {}),
             ("semi_default", "semi", {}),
             ("same_default", "same", {}),
@@ -1140,6 +1164,7 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
         tour_sample_ms = [
             ("c0-1", cue_ms("c0-1", 0.80)),
             ("c0-2", cue_ms("c0-2", 0.55)),
+            ("c0-5", cue_ms("c0-5", 0.65)),
             ("c1-2", cue_ms("c1-2", 0.55)),
             ("c1-4", cue_ms("c1-4", 0.60)),
             ("c2-2", cue_ms("c2-2", 0.50)),
@@ -1223,7 +1248,7 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
             cbCount: document.querySelectorAll('.approve-cb').length,
             leak: /github\\.com|github\\.io|Tai-sura|UniplusMathsmap|DSEMaths-3D-Trigonometry|MathVow|SM16|豆包/i.test(document.documentElement.outerHTML),
         })""")
-        if vr_res["audioCount"] != 8 or vr_res["cbCount"] != 8 or vr_res["jumpCount"] != 32 or vr_res["leak"]:
+        if vr_res["audioCount"] != 8 or vr_res["cbCount"] != 8 or vr_res["jumpCount"] != 34 or vr_res["leak"]:
             errors.append(f"{browser_name}/voice-review: invalid page state {vr_res}")
         if vr_c or vr_p or vr_r:
             errors.append(f"{browser_name}/voice-review: errors c={vr_c} p={vr_p} r={vr_r}")

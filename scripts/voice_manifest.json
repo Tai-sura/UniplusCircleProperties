@@ -39,9 +39,9 @@
       "track": "tour_zh",
       "outFile": "audio/tour_zh/00-s0.mp3",
       "title": "第 1 站：弦與圓心",
-      "academic": "圓心至弦之垂線必平分弦（3-4-5 直角三角形）；偏離圓心時 AF ≠ FB；同圓內等弦等距，弦愈近圓心愈長。",
-      "subtitle": "歡迎嚟到 Uni+ 圓•宇宙！先睇第 1 站：[[弦與圓心]]。半徑 [[R = 5]]，由圓心 O 向長 [[8]] 嘅弦 AB 畫垂線，即刻平分成兩段 [[4]]，仲順便砌出經典 [[3-4-5 直角三角形]]！ 小心考試陷阱！開咗[[偏離圓心]]開關，將 P 移開圓心 O：就算依然垂直條弦，左邊 [[AF = 6]]、右邊 [[FB = 2]]，根本唔平分！記住，「過圓心」同「垂直」缺一不可。 跟住睇[[等弦等距]]：鎖實弦 CD 同弦 AB 一樣長，無論點樣轉動條弦，兩條弦距圓心 O 永遠都係 [[3.21]]——等長就必然等距！ 而家解鎖拉長弦 CD：條弦一變長，距離圓心就愈縮愈近！所以記住：[[弦愈近圓心愈長]]，成隻圓最長嘅弦就係[[直徑]]。",
-      "ttsInput": "歡迎嚟到，UniPlus 圓形宇宙。先睇第一站，弦與圓心。半徑係五。由圓心 O 向弦 A B 畫一條誰線。即刻將長八嘅弦，一分為二。左右兩邊都係四。仲順便砌出，三四五值角三角形。 小心考試陷阱呀。開咗偏離圓心開關。將點 P 移開圓心 O。就算依然誰值條弦。左邊長六，右邊得二，根本唔平分。記住呀，過圓心同誰值，兩個條件缺一不可。 跟住睇等弦同距離。鎖實弦 C D，同弦 A B 一樣長。無論你點樣轉動條弦。兩條弦距離圓心 O，都係三點二一。長度一樣，距離就一定相等。 而家解鎖，將弦 C D 拉長啲。你睇下，條弦一變長，距離圓心就愈縮愈近。所以記住，弦愈近圓心愈長。成隻圓形入面最長嘅弦，就係直徑。",
+      "academic": "圓心至弦之垂線必平分弦（3-4-5 直角三角形）；偏離圓心時 AF ≠ FB；同圓內等弦等距，弦愈近圓心愈長；任意兩條非平行弦之垂直平分線相交於圓心 O（無需等長）。",
+      "subtitle": "歡迎嚟到 Uni+ 圓•宇宙！先睇第 1 站：[[弦與圓心]]。半徑 [[R = 5]]，由圓心 O 向長 [[8]] 嘅弦 AB 畫垂線，即刻平分成兩段 [[4]]，仲順便砌出經典 [[3-4-5 直角三角形]]！ 小心考試陷阱！開咗[[偏離圓心]]開關，將 P 移開圓心 O：就算依然垂直條弦，左邊 [[AF = 6]]、右邊 [[FB = 2]]，根本唔平分！記住，「過圓心」同「垂直」缺一不可。 跟住睇[[等弦等距]]：鎖實弦 CD 同弦 AB 一樣長，無論點樣轉動條弦，兩條弦距圓心 O 永遠都係 [[3.21]]——等長就必然等距！ 而家解鎖拉長弦 CD：條弦一變長，距離圓心就愈縮愈近！所以記住：[[弦愈近圓心愈長]]，成隻圓最長嘅弦就係[[直徑]]。 千祈唔好同[[等弦等距]]撈亂！想求圓心，兩條弦完全[[唔使一樣長]]。只要兩條弦唔平行，佢哋嘅[[垂直平分線交點]]永遠都係圓心 [[O]] 嘅位置。近年 DSE [[圓方程]]常考畀三點求圓心，其實就係[[聯立兩條弦嘅垂直平分線]]！鎖實圓心之後，去第 2 站睇圓心角！",
+      "ttsInput": "歡迎嚟到，UniPlus 圓形宇宙。先睇第一站，弦與圓心。半徑係五。由圓心 O 向弦 A B 畫一條誰線。即刻將長八嘅弦，一分為二。左右兩邊都係四。仲順便砌出，三四五值角三角形。 小心考試陷阱呀。開咗偏離圓心開關。將點 P 移開圓心 O。就算依然誰值條弦。左邊長六，右邊得二，根本唔平分。記住呀，過圓心同誰值，兩個條件缺一不可。 跟住睇等弦同距離。鎖實弦 C D，同弦 A B 一樣長。無論你點樣轉動條弦。兩條弦距離圓心 O，都係三點二一。長度一樣，距離就一定相等。 而家解鎖，將弦 C D 拉長啲。你睇下，條弦一變長，距離圓心就愈縮愈近。所以記住，弦愈近圓心愈長。成隻圓形入面最長嘅弦，就係直徑。 千祈唔好同，等弦同距離撈亂呀。想求圓心，兩條弦完全唔使一樣長。只要兩條弦唔平行。佢哋嘅誰值平分線交點，永遠都係圓心 O 嘅位置。近年 DSE 圓方程常考，畀三點求圓心。其實就係，聯立兩條弦嘅誰值平分線。鎖實圓心之後，我哋去第二站睇圓心角。",
       "cues": [
         {
           "cueIdx": 0,
@@ -74,6 +74,14 @@
           "subtitle": "而家解鎖拉長弦 CD：條弦一變長，距離圓心就愈縮愈近！所以記住：[[弦愈近圓心愈長]]，成隻圓最長嘅弦就係[[直徑]]。",
           "ttsInput": "而家解鎖，將弦 C D 拉長啲。你睇下，條弦一變長，距離圓心就愈縮愈近。所以記住，弦愈近圓心愈長。成隻圓形入面最長嘅弦，就係直徑。",
           "riskTerms": ["直徑", "圓形", "弦愈近圓心愈長"]
+        },
+        {
+          "cueIdx": 4,
+          "cueCode": "c0-5",
+          "cueLabel": "兩弦定圓心／圓方程",
+          "subtitle": "千祈唔好同[[等弦等距]]撈亂！想求圓心，兩條弦完全[[唔使一樣長]]。只要兩條弦唔平行，佢哋嘅[[垂直平分線交點]]永遠都係圓心 [[O]] 嘅位置。近年 DSE [[圓方程]]常考畀三點求圓心，其實就係[[聯立兩條弦嘅垂直平分線]]！鎖實圓心之後，去第 2 站睇圓心角！",
+          "ttsInput": "千祈唔好同，等弦同距離撈亂呀。想求圓心，兩條弦完全唔使一樣長。只要兩條弦唔平行。佢哋嘅誰值平分線交點，永遠都係圓心 O 嘅位置。近年 DSE 圓方程常考，畀三點求圓心。其實就係，聯立兩條弦嘅誰值平分線。鎖實圓心之後，我哋去第二站睇圓心角。",
+          "riskTerms": ["誰值平分線", "撈亂", "平行", "DSE", "圓方程", "聯立", "圓心 O"]
         }
       ]
     },
@@ -84,9 +92,9 @@
       "track": "tour_en",
       "outFile": "audio/tour_en/00-s0.mp3",
       "title": "Station 1: Chords & Centre",
-      "academic": "A perpendicular from centre O bisects chord AB (3-4-5 right triangle); shifting off O breaks bisection; equal chords stay equidistant from O.",
-      "subtitle": "Welcome to Uni+ Circle Universe! Station 1: [[Chords & Centre]]. With [[R = 5]], dropping a perpendicular from O to chord AB of length [[8]] splits it into [[4]] and [[4]], forming a classic [[3-4-5 right triangle]]! Watch this exam trap! Shift [[P off centre O]]: even though the line stays perpendicular to the chord, [[AF = 6]] while [[FB = 2]] — no bisection! Both [[from centre]] and [[perpendicular]] are required. Next, [[equal chords are equidistant]] from centre O. Lock [[CD = AB]] and rotate it around the circle — both distances from O stay fixed at [[3.21]]! Now unlock and stretch chord CD wider: as the chord grows, its distance from O shrinks! [[Closer chords are longer]], and the longest chord is the [[diameter]].",
-      "ttsInput": "Welcome to UniPlus Circle Universe. Let's start with Station 1, Chords and Centre. With radius five, dropping a perpendicular from centre O to chord A B of length eight splits it evenly into four and four, forming a classic three-four-five right triangle. Watch this exam trap. Shift point P away from centre O. Even though the line stays perpendicular to the chord, A F is six while F B is two. It does not bisect. Both from centre and perpendicular are strictly required. Next, equal chords are equidistant from the centre. Lock chord C D equal to A B and rotate it around the circle. Both distances from O stay fixed at three point two one. Equal length always means equal distance. Now unlock and stretch chord C D wider. Notice how its distance from O shrinks as the chord grows. Closer chords are strictly longer, and the longest chord of all is the diameter.",
+      "academic": "A perpendicular from centre O bisects chord AB (3-4-5 right triangle); shifting off O breaks bisection; equal chords stay equidistant from O; perpendicular bisectors of any two non-parallel chords intersect at O.",
+      "subtitle": "Welcome to Uni+ Circle Universe! Station 1: [[Chords & Centre]]. With [[R = 5]], dropping a perpendicular from O to chord AB of length [[8]] splits it into [[4]] and [[4]], forming a classic [[3-4-5 right triangle]]! Watch this exam trap! Shift [[P off centre O]]: even though the line stays perpendicular to the chord, [[AF = 6]] while [[FB = 2]] — no bisection! Both [[from centre]] and [[perpendicular]] are required. Next, [[equal chords are equidistant]] from centre O. Lock [[CD = AB]] and rotate it around the circle — both distances from O stay fixed at [[3.21]]! Now unlock and stretch chord CD wider: as the chord grows, its distance from O shrinks! [[Closer chords are longer]], and the longest chord is the [[diameter]]. Do not confuse this with [[equal chords]]! To locate the centre, the two chords [[do not need the same length]]. As long as they are non-parallel, the intersection of their [[perpendicular bisectors]] is always centre [[O]]. Recent DSE [[equation of circle]] questions give 3 points — simply [[solve both perp. bisectors simultaneously]]! With centre O locked in, let us move to Station 2!",
+      "ttsInput": "Welcome to UniPlus Circle Universe. Let's start with Station 1, Chords and Centre. With radius five, dropping a perpendicular from centre O to chord A B of length eight splits it evenly into four and four, forming a classic three-four-five right triangle. Watch this exam trap. Shift point P away from centre O. Even though the line stays perpendicular to the chord, A F is six while F B is two. It does not bisect. Both from centre and perpendicular are strictly required. Next, equal chords are equidistant from the centre. Lock chord C D equal to A B and rotate it around the circle. Both distances from O stay fixed at three point two one. Equal length always means equal distance. Now unlock and stretch chord C D wider. Notice how its distance from O shrinks as the chord grows. Closer chords are strictly longer, and the longest chord of all is the diameter. Do not confuse this with equal chords. To locate the centre, the two chords do not need to have the same length. As long as two chords are not parallel, the intersection of their perpendicular bisectors is always the centre O. Many recent DSE equation of circle questions give three points on a circle and ask for the centre, which is simply solving the two perpendicular bisectors simultaneously. With centre O locked in, let's move on to Station 2.",
       "cues": [
         {
           "cueIdx": 0,
@@ -119,6 +127,14 @@
           "subtitle": "Now unlock and stretch chord CD wider: as the chord grows, its distance from O shrinks! [[Closer chords are longer]], and the longest chord is the [[diameter]].",
           "ttsInput": "Now unlock and stretch chord C D wider. Notice how its distance from O shrinks as the chord grows. Closer chords are strictly longer, and the longest chord of all is the diameter.",
           "riskTerms": ["diameter"]
+        },
+        {
+          "cueIdx": 4,
+          "cueCode": "c0-5",
+          "cueLabel": "Two Perp. Bisectors / Circle Eq.",
+          "subtitle": "Do not confuse this with [[equal chords]]! To locate the centre, the two chords [[do not need the same length]]. As long as they are non-parallel, the intersection of their [[perpendicular bisectors]] is always centre [[O]]. Recent DSE [[equation of circle]] questions give 3 points — simply [[solve both perp. bisectors simultaneously]]! With centre O locked in, let us move to Station 2!",
+          "ttsInput": "Do not confuse this with equal chords. To locate the centre, the two chords do not need to have the same length. As long as two chords are not parallel, the intersection of their perpendicular bisectors is always the centre O. Many recent DSE equation of circle questions give three points on a circle and ask for the centre, which is simply solving the two perpendicular bisectors simultaneously. With centre O locked in, let's move on to Station 2.",
+          "riskTerms": ["perpendicular bisectors", "D S E", "equation of circle"]
         }
       ]
     },

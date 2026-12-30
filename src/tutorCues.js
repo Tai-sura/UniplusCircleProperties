@@ -1,6 +1,6 @@
 /**
  * Uni+ Circle Universe — Zero-DOM Bilingual Tutor Cue Resolver
- * Maps all 11 circle-property sub-modes, exam traps, and 16 tour beats to
+ * Maps all 12 circle-property sub-modes, exam traps, and 17 tour beats to
  * coaching prompts, target focal points, moods, and teacher questions.
  */
 
@@ -121,6 +121,62 @@ export function resolveCircleTutorCue(sub, computed, lang = 'zh-HK', layout = nu
       teacherQuestion = {
         zh: '當弦 CD 變成直徑嗰一刻，距離 d₂ 等於幾多？',
         en: 'What is distance d₂ when chord CD becomes a diameter?',
+      };
+    }
+  } else if (sub === 'bisect') {
+    if (c.isParallel) {
+      mood = 'warn';
+      trap = true;
+      tutorStage = 'pop-in';
+      cueId = 'lab:bisect:parallel';
+      targetWorld = c.O;
+      title = { zh: '退化陷阱：兩弦平行', en: 'Trap: Parallel Chords' };
+      hints = [
+        { zh: 'AB ∥ CD 時，L₁ 同 L₂ 重疊成同一條直徑線！', en: 'When AB ∥ CD, L₁ and L₂ coincide into one single diameter line!' },
+        { zh: '一條線定唔到圓心喺邊一點，必須揀兩條唔平行嘅弦。', en: 'One line cannot pin down O — pick two non-parallel chords.' },
+      ];
+      teacherQuestion = {
+        zh: '平行弦嘅垂直平分線仲係咪過圓心？點解仍然搵唔到唯一圓心？',
+        en: 'Does the shared bisector still pass through O? Why is O not unique?',
+      };
+    } else if (c.hideCentre) {
+      mood = 'think';
+      cueId = 'lab:bisect:blind';
+      targetWorld = c.O;
+      title = { zh: '隱藏圓心盲測', en: 'Blind Test: Find O' };
+      hints = [
+        { zh: '望住 L₁ 同 L₂ 兩條垂線相交嘅十字準星——嗰點就係圓心！', en: 'Track where L₁ and L₂ cross — that crosshair is the hidden centre!' },
+        { zh: '試下拖動白芯點改弦長，交點依然紋風不動。', en: 'Drag the endpoints to change chord lengths; the crossing stays locked.' },
+      ];
+      teacherQuestion = {
+        zh: '兩條弦唔一樣長，會唔會令交點偏離圓心？',
+        en: 'Does making the two chords unequal shift the intersection off O?',
+      };
+    } else if (c.threePtMode) {
+      mood = 'happy';
+      cueId = 'lab:bisect:threept';
+      targetWorld = c.O;
+      title = { zh: '三點定圓（圓方程橋接）', en: '3-Point Circle Eq. Bridge' };
+      hints = [
+        { zh: '已知圓周三點 P, Q, R：求弦 PQ 同 PR 嘅垂直平分線方程。', en: 'Given P, Q, R on a circle: find the perp. bisectors of PQ and PR.' },
+        { zh: '聯立解出 L₁ ∩ L₂，就直接拎到圓心 O 同半徑 r = OP！', en: 'Solving L₁ and L₂ simultaneously gives centre O and radius r = OP!' },
+      ];
+      teacherQuestion = {
+        zh: '點解近年 DSE 圓方程長題目最愛考呢兩條垂直平分線？',
+        en: 'Why do DSE circle-equation long questions rely on two perp. bisectors?',
+      };
+    } else {
+      mood = 'happy';
+      cueId = 'lab:bisect:ok';
+      targetWorld = c.O;
+      title = { zh: '兩弦定圓心（唔使等長）', en: 'Two Perp. Bisectors' };
+      hints = [
+        { zh: '千祈唔好撈亂等弦等距：AB ≠ CD 照樣交正圓心 O！', en: 'Unlike equal chords, AB ≠ CD still intersects dead-centre at O!' },
+        { zh: '試下開「三點定圓」切換，即睇圓方程聯立解法。', en: 'Toggle 3-Point Mode to see the equation-of-circle coordinate bridge.' },
+      ];
+      teacherQuestion = {
+        zh: '點解任意一條弦嘅垂直平分線一定會經過圓心 O？',
+        en: 'Why must the perpendicular bisector of any chord pass through O?',
       };
     }
   } else if (sub === 'centre') {
