@@ -256,6 +256,7 @@ export function solveEqualChords({
   chordA = 205,
   chordB = 305,
   chordC = 50,
+  chordD = null,
   spanDeg = 100,
   lockEqual = true,
   r = 5,
@@ -267,8 +268,25 @@ export function solveEqualChords({
   }
   const abArc = Math.abs(signedAngleDiffDeg(aDeg, bDeg));
   const cDeg = normDeg(chordC);
-  const effSpan = lockEqual ? abArc : clamp(spanDeg, 30, 180);
-  const dDeg = normDeg(cDeg + effSpan);
+  let effSpan;
+  let dDeg;
+  if (lockEqual) {
+    effSpan = abArc;
+    dDeg = normDeg(cDeg + effSpan);
+  } else if (chordD !== null && chordD !== undefined && Number.isFinite(Number(chordD))) {
+    const rawD = normDeg(Number(chordD));
+    const diff = signedAngleDiffDeg(cDeg, rawD);
+    if (Math.abs(diff) < 30) {
+      const sign = diff >= 0 ? 1 : -1;
+      dDeg = normDeg(cDeg + sign * 30);
+    } else {
+      dDeg = rawD;
+    }
+    effSpan = Math.abs(signedAngleDiffDeg(cDeg, dDeg));
+  } else {
+    effSpan = clamp(spanDeg, 30, 180);
+    dDeg = normDeg(cDeg + effSpan);
+  }
 
   const O = { x: 0, y: 0 };
   const A = ptOnCircle(0, 0, r, aDeg);
@@ -342,6 +360,8 @@ export function solveTwoPerpBisectors({
   chordD = 48,
   threePtMode = false,
   hideCentre = false,
+  showChord1 = true,
+  showChord2 = true,
   r = 5,
 } = {}) {
   const minSep = 24;
@@ -419,6 +439,8 @@ export function solveTwoPerpBisectors({
     dDeg,
     threePtMode: Boolean(threePtMode),
     hideCentre: Boolean(hideCentre),
+    showChord1: Boolean(showChord1),
+    showChord2: Boolean(showChord2),
     O,
     A,
     B,

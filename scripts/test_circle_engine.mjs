@@ -556,9 +556,11 @@ tour.applyAudioManifestTimings(manifestJson);
 
 function sampleBeatU(beatId, u, lang = 'zh-HK') {
   const tl = tour.getTourTimeline(lang);
-  const entry = tl.entries.find((e) => e.beat.id === beatId);
+  const eIdx = tl.entries.findIndex((e) => e.beat.id === beatId);
+  const entry = tl.entries[eIdx];
   assert.ok(entry, `Beat ${beatId} missing`);
-  const t = entry.startMs + (entry.endMs - entry.startMs) * u;
+  let t = entry.startMs + (entry.endMs - entry.startMs) * u;
+  if (u >= 1 && eIdx < tl.entries.length - 1) t = entry.endMs - 1e-4;
   return tour.getBeatAtMs(t, lang);
 }
 
@@ -839,6 +841,65 @@ t('CIR-068', 'New visual flash and finale halo director effects registered in TO
   assert.ok(byId['c3-3'].effects.some((e) => e.kind === 'alt_ext_callback'));
   assert.ok(byId['c3-4'].effects.some((e) => e.kind === 'tour_finale_halo'));
   assert.equal(sampleBeatU('c3-4', 0.92).activeEffects.some((e) => e.kind === 'tour_finale_halo'), true);
+});
+
+t('CIR-069', 'solveEqualChords supports independent chordD when unlocked and preserves lockEqual', () => {
+  const locked = eng.solveEqualChords({ chordA: 205, chordB: 305, chordC: 35, chordD: 210, lockEqual: true });
+  approx(locked.dDeg, 135, 1e-6, 'locked ignores chordD');
+  assert.equal(locked.chordsEqual, true);
+
+  const unlockedCCW = eng.solveEqualChords({ chordA: 205, chordB: 305, chordC: 35, chordD: 200, lockEqual: false });
+  approx(unlockedCCW.dDeg, 200, 1e-6, 'unlocked CCW D');
+  approx(unlockedCCW.effSpan, 165, 1e-6, 'unlocked CCW span');
+
+  const unlockedCW = eng.solveEqualChords({ chordA: 205, chordB: 305, chordC: 35, chordD: 300, lockEqual: false });
+  approx(unlockedCW.dDeg, 300, 1e-6, 'unlocked CW D');
+  approx(unlockedCW.effSpan, 95, 1e-6, 'unlocked CW span');
+
+  const clamped = eng.solveEqualChords({ chordA: 205, chordB: 305, chordC: 35, chordD: 45, lockEqual: false });
+  assert.ok(Math.abs(eng.signedAngleDiffDeg(clamped.cDeg, clamped.dDeg)) >= 30 - 1e-6, 'min 30 deg separation');
+});
+
+t('CIR-070', 'solveTwoPerpBisectors preserves showChord1 and showChord2 visibility flags', () => {
+  const rDef = eng.solveTwoPerpBisectors();
+  assert.equal(rDef.showChord1, true);
+  assert.equal(rDef.showChord2, true);
+  const rStep1 = eng.solveTwoPerpBisectors({ showChord1: true, showChord2: false });
+  assert.equal(rStep1.showChord1, true);
+  assert.equal(rStep1.showChord2, false);
+  const rNone = eng.solveTwoPerpBisectors({ showChord1: false, showChord2: false });
+  assert.equal(rNone.showChord1, false);
+  assert.equal(rNone.showChord2, false);
+});
+
+t('CIR-071', 'Per-station sub-scenario timeline markers (getStationWindowMs, getSubStartMs, getStationSubMarkers)', () => {
+  for (let st = 0; st < 4; st++) {
+    const win = tour.getStationWindowMs(st, 'zh-HK');
+    assert.ok(win.durMs > 0 && win.endMs > win.startMs, `station ${st} window`);
+    const markers = tour.getStationSubMarkers(st, 'zh-HK');
+    assert.equal(markers.length, 3, `station ${st} should have 3 sub-markers`);
+    approx(markers[0].pct, 0, 1e-6, `station ${st} marker 0 starts at 0%`);
+    for (let i = 1; i < markers.length; i++) {
+      assert.ok(markers[i].pct > markers[i - 1].pct, `station ${st} strictly increasing marker pct`);
+    }
+    for (const m of markers) {
+      approx(tour.getSubStartMs(st, m.sub, 'zh-HK'), m.startMs, 1e-6, `getSubStartMs matches marker ${m.sub}`);
+      assert.equal(tour.getBeatAtMs(m.startMs, 'zh-HK').beat.sub, m.sub, `getBeatAtMs at exact marker ${m.sub} startMs`);
+    }
+  }
+  const s0Markers = tour.getStationSubMarkers(0, 'zh-HK');
+  assert.deepEqual(s0Markers.map((m) => m.sub), ['perp', 'equal', 'bisect']);
+  assert.ok(s0Markers[2].pct > 65, `bisect marker expected > 65%, got ${s0Markers[2].pct}`);
+});
+
+t('CIR-072', 'resolveCircleTutorCue covers bisect step-by-step hidden chord states', () => {
+  const layout = { cx: 400, cy: 300, sx: 30, sy: 30 };
+  const cStep0 = cuesMod.resolveCircleTutorCue('bisect', { showChord1: false, showChord2: false, isParallel: true, O: { x: 0, y: 0 } }, 'zh-HK', layout);
+  assert.equal(cStep0.mood, 'idle');
+  assert.equal(cStep0.trap, false);
+  const cStep1 = cuesMod.resolveCircleTutorCue('bisect', { showChord1: true, showChord2: false, isParallel: true, M1: { x: 1, y: 1 }, O: { x: 0, y: 0 } }, 'zh-HK', layout);
+  assert.equal(cStep1.mood, 'point');
+  assert.equal(cStep1.trap, false);
 });
 
 let passed = 0;

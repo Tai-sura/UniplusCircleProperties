@@ -351,15 +351,15 @@ export const TOUR_BEATS = Object.freeze([
     sub: 'bisect',
     dur: 16.0,
     mascot: 'think',
-    flags: { threePtMode: false, hideCentre: false },
+    flags: { threePtMode: false, hideCentre: false, showChord1: true, showChord2: true },
     from: { chordA: 142, chordB: 208, chordC: 290, chordD: 48 },
     to: { chordA: 132, chordB: 212, chordC: 290, chordD: 56 },
     keyframes: [
-      { u: 0.00, params: { chordA: 142, chordB: 208, chordC: 290, chordD: 48 }, flags: { threePtMode: false, hideCentre: false } },
-      { u: 0.34, params: { chordA: 142, chordB: 208, chordC: 290, chordD: 24 }, flags: { threePtMode: false, hideCentre: false }, ease: 'smooth' },
-      { u: 0.56, params: { chordA: 142, chordB: 208, chordC: 290, chordD: 24 }, flags: { threePtMode: true, hideCentre: false } },
-      { u: 0.84, params: { chordA: 132, chordB: 212, chordC: 290, chordD: 56 }, flags: { threePtMode: true, hideCentre: false }, ease: 'smooth' },
-      { u: 1.00, params: { chordA: 132, chordB: 212, chordC: 290, chordD: 56 }, flags: { threePtMode: true, hideCentre: false } },
+      { u: 0.00, params: { chordA: 142, chordB: 208, chordC: 290, chordD: 48 }, flags: { threePtMode: false, hideCentre: false, showChord1: true, showChord2: true } },
+      { u: 0.34, params: { chordA: 142, chordB: 208, chordC: 290, chordD: 24 }, flags: { threePtMode: false, hideCentre: false, showChord1: true, showChord2: true }, ease: 'smooth' },
+      { u: 0.56, params: { chordA: 142, chordB: 208, chordC: 290, chordD: 24 }, flags: { threePtMode: true, hideCentre: false, showChord1: true, showChord2: true } },
+      { u: 0.84, params: { chordA: 132, chordB: 212, chordC: 290, chordD: 56 }, flags: { threePtMode: true, hideCentre: false, showChord1: true, showChord2: true }, ease: 'smooth' },
+      { u: 1.00, params: { chordA: 132, chordB: 212, chordC: 290, chordD: 56 }, flags: { threePtMode: true, hideCentre: false, showChord1: true, showChord2: true } },
     ],
     effects: [
       { u0: 0.00, u1: 0.56, kind: 'bisect_build' },
@@ -1057,6 +1057,45 @@ export function getStationStartMs(stationIdx, lang = 'zh-HK') {
   return tl.stationStartMs[Math.max(0, Math.min(STATION_COUNT - 1, stationIdx))] || 0;
 }
 
+export function getStationWindowMs(stationIdx, lang = 'zh-HK') {
+  const tl = getTourTimeline(lang);
+  const idx = Math.max(0, Math.min(STATION_COUNT - 1, stationIdx));
+  const startMs = tl.stationStartMs[idx] || 0;
+  const durMs = tl.stationDurMs[idx] || 0;
+  return { startMs, durMs, endMs: startMs + durMs };
+}
+
+export function getSubStartMs(stationIdx, sub, lang = 'zh-HK') {
+  const tl = getTourTimeline(lang);
+  const idx = Math.max(0, Math.min(STATION_COUNT - 1, stationIdx));
+  const found = tl.entries.find((e) => e.beat.station === idx && e.beat.sub === sub);
+  return found ? found.startMs : (tl.stationStartMs[idx] || 0);
+}
+
+export function getStationSubMarkers(stationIdx, lang = 'zh-HK') {
+  const tl = getTourTimeline(lang);
+  const idx = Math.max(0, Math.min(STATION_COUNT - 1, stationIdx));
+  const win = getStationWindowMs(idx, lang);
+  const seen = new Set();
+  const out = [];
+  const romans = ['i', 'ii', 'iii'];
+  for (const e of tl.entries) {
+    if (e.beat.station !== idx || seen.has(e.beat.sub)) continue;
+    seen.add(e.beat.sub);
+    const localMs = Math.max(0, e.startMs - win.startMs);
+    const markerIdx = out.length;
+    out.push({
+      idx: markerIdx,
+      roman: romans[markerIdx] || String(markerIdx + 1),
+      sub: e.beat.sub,
+      startMs: e.startMs,
+      localSec: localMs / 1000,
+      pct: win.durMs > 0 ? clamp01(localMs / win.durMs) * 100 : 0,
+    });
+  }
+  return out;
+}
+
 export function getStationFromMs(elapsedMs, lang = 'zh-HK') {
   const tl = getTourTimeline(lang);
   const clamped = Math.max(0, Math.min(tl.totalMs, elapsedMs));
@@ -1075,7 +1114,7 @@ export function getBeatAtMs(elapsedMs, lang = 'zh-HK') {
   let entry = tl.entries[0];
   for (let i = 0; i < tl.entries.length; i++) {
     const e = tl.entries[i];
-    if (clampedMs <= e.endMs || i === tl.entries.length - 1) {
+    if (clampedMs < e.endMs || i === tl.entries.length - 1) {
       entry = e;
       break;
     }

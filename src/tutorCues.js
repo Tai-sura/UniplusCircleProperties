@@ -124,7 +124,41 @@ export function resolveCircleTutorCue(sub, computed, lang = 'zh-HK', layout = nu
       };
     }
   } else if (sub === 'bisect') {
-    if (c.isParallel) {
+    const show1 = c.showChord1 !== false;
+    const show2 = c.showChord2 !== false;
+    if (!show1 && !show2) {
+      mood = 'idle';
+      tutorStage = 'hop';
+      cueId = 'lab:bisect:step0';
+      targetWorld = c.O;
+      title = { zh: '逐步講解：準備顯示', en: 'Step-by-Step: Ready' };
+      hints = [
+        { zh: '先按下方按鈕顯示第一條弦同佢嘅垂直平分線 L₁！', en: 'Tap a button below to reveal the first chord and its perp. bisector L₁!' },
+        { zh: '逐步開出兩條弦，更容易睇清交點點樣鎖死圓心 O。', en: 'Revealing one chord at a time makes the intersection crystal clear.' },
+      ];
+      teacherQuestion = {
+        zh: '如果淨係知一條弦，夠唔夠唯一決定圓心位置？',
+        en: 'Is a single chord enough to uniquely determine the centre?',
+      };
+    } else if (!show1 || !show2) {
+      const onlyFirst = show1 && !show2;
+      const nShown = c.threePtMode ? (onlyFirst ? 'PQ' : 'PR') : (onlyFirst ? 'AB' : 'CD');
+      const nHidden = c.threePtMode ? (onlyFirst ? 'PR' : 'PQ') : (onlyFirst ? 'CD' : 'AB');
+      const lShown = onlyFirst ? 'L₁' : 'L₂';
+      mood = 'point';
+      tutorStage = 'hop';
+      cueId = onlyFirst ? 'lab:bisect:step1_l1' : 'lab:bisect:step1_l2';
+      targetWorld = onlyFirst ? (c.M1 || c.O) : (c.M2 || c.O);
+      title = { zh: `步驟 1：${nShown} 嘅中垂線 ${lShown}`, en: `Step 1: Bisector ${lShown} of ${nShown}` };
+      hints = [
+        { zh: `單靠 ${lShown} 只知道圓心落喺呢條虛線上，仲可以上下滑動。`, en: `${lShown} alone only tells us O lies somewhere on this dashed line.` },
+        { zh: `再按「顯示 ${nHidden}」，兩條虛線一交即鎖實唯一圓心！`, en: `Reveal ${nHidden} next — where the two dashed lines cross is O!` },
+      ];
+      teacherQuestion = {
+        zh: `點解圓心一定喺 ${lShown} 上面？仲爭邊個條件先鎖死一點？`,
+        en: `Why must O lie on ${lShown}, and what else is needed to pin down O?`,
+      };
+    } else if (c.isParallel) {
       mood = 'warn';
       trap = true;
       tutorStage = 'pop-in';
