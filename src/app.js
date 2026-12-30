@@ -9,6 +9,7 @@ import {
   PRECISION_POLICY,
   clamp,
   normDeg,
+  signedAngleDiffDeg,
   formatAngle,
   formatNum,
   ptOnCircle,
@@ -68,6 +69,9 @@ import {
   applyAudioManifestTimings,
   getTotalTourMs,
   getStationStartMs,
+  getStationWindowMs,
+  getSubStartMs,
+  getStationSubMarkers,
   getStationFromMs,
   getBeatAtMs,
   getBeatStartMs,
@@ -81,6 +85,7 @@ const DEFAULT_PARAMS = {
   chordB: 332,
   chordC: 42,
   chordD: 48,
+  equalD: null,
   spanDeg: 100,
   offCentre: false,
   refX: 2.0,
@@ -88,6 +93,8 @@ const DEFAULT_PARAMS = {
   lockEqual: true,
   threePtMode: false,
   hideCentre: false,
+  showChord1: true,
+  showChord2: true,
   // Station 1: centre/semi/same
   aDeg: 215,
   bDeg: 325,
@@ -110,8 +117,8 @@ const DEFAULT_PARAMS = {
 
 const SUB_DEFAULTS = Object.freeze({
   perp: { chordA: 208, chordB: 332, offCentre: false, refX: 2.0, refY: 0.6 },
-  equal: { chordA: 205, chordB: 305, chordC: 35, spanDeg: 100, lockEqual: true },
-  bisect: { chordA: 142, chordB: 208, chordC: 290, chordD: 48, threePtMode: false, hideCentre: false },
+  equal: { chordA: 205, chordB: 305, chordC: 35, equalD: null, spanDeg: 100, lockEqual: true },
+  bisect: { chordA: 142, chordB: 208, chordC: 290, chordD: 48, threePtMode: false, hideCentre: false, showChord1: true, showChord2: true },
   centre: { aDeg: 215, bDeg: 325, cDeg: 102 },
   semi: { diamDeg: 180, cDeg: 120 },
   same: { aDeg: 218, bDeg: 322, cDeg: 128, dDeg: 52 },
@@ -213,6 +220,7 @@ let lastTourLimitEureka = false;
 let tourCompleteDismissed = false;
 let activeSliderId = null;
 let lastCtrlStructKey = '';
+let lastMarkerStructKey = '';
 let presetLang = '';
 let limitRaf = null;
 let limitPlaying = false;
@@ -328,6 +336,7 @@ function computeCurrent() {
       chordA: state.chordA,
       chordB: state.chordB,
       chordC: state.chordC,
+      chordD: state.lockEqual ? null : state.equalD,
       spanDeg: state.spanDeg,
       lockEqual: state.lockEqual,
     });
@@ -340,6 +349,8 @@ function computeCurrent() {
       chordD: state.chordD,
       threePtMode: state.threePtMode,
       hideCentre: state.hideCentre,
+      showChord1: state.showChord1,
+      showChord2: state.showChord2,
     });
   }
   if (s === 'centre') {
@@ -496,8 +507,55 @@ function updatePlayButtonUI() {
   if (topLbl) topLbl.textContent = state.tourCompleted ? tUi(L, 'btnReplayTour') : tUi(L, 'lblShortTour');
 }
 
+function getSubStartPct(stationIdx, sub, lang = state.lang) {
+  const markers = getStationSubMarkers(stationIdx, lang);
+  const found = markers.find((m) => m.sub === sub);
+  return found ? found.pct : 0;
+}
+
+function renderStationMarkers() {
+  const wrap = document.getElementById('scrub-markers');
+  if (!wrap) return;
+  const L = state.lang;
+  const win = getStationWindowMs(state.station, L);
+  const key = `${state.station}|${L}|${Math.round(win.durMs)}`;
+  wrap.setAttribute('aria-label', tUi(L, 'ariaScrubMarkers'));
+  if (key !== lastMarkerStructKey) {
+    lastMarkerStructKey = key;
+    const markers = getStationSubMarkers(state.station, L);
+    wrap.innerHTML = '';
+    for (const m of markers) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'scrub-mark'
+        + (m.pct <= 4 ? ' edge-left' : m.pct >= 94 ? ' edge-right' : '');
+      btn.dataset.sub = m.sub;
+      btn.dataset.ms = String(Math.round(m.startMs));
+      btn.style.setProperty('--pos', `${m.pct.toFixed(2)}%`);
+      const label = `${m.roman} ${tUi(L, `sub_${m.sub}`)} · ${formatClock(m.localSec)}`;
+      btn.title = label;
+      btn.setAttribute('aria-label', label);
+      btn.innerHTML = `<span class="sm-tag"><span class="sm-num">${m.roman}</span><span class="sm-time">${formatClock(m.localSec)}</span></span><span class="sm-tick" aria-hidden="true"></span>`;
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (state.tourActive) {
+          seekTourToMs(m.startMs, { autoPlayAudio: !state.tourPaused && !state.tourCompleted });
+        } else {
+          goToStation(state.station, m.sub);
+        }
+      });
+      wrap.appendChild(btn);
+    }
+  }
+  for (const el of wrap.querySelectorAll('.scrub-mark')) {
+    el.classList.toggle('active', el.dataset.sub === state.sub);
+  }
+}
+
 function updateDemoProgressUI() {
   const L = state.lang;
+  renderStationMarkers();
+  const win = getStationWindowMs(state.station, L);
   const p = clamp(Number(state.demoProgress) || 0, 0, 100);
   const scrub = document.getElementById('demo-scrub');
   if (scrub && document.activeElement !== scrub && activeSliderId !== 'demo-scrub') {
@@ -506,12 +564,11 @@ function updateDemoProgressUI() {
   if (scrub) setRangePct(scrub);
   const badge = document.getElementById('demo-badge');
   if (badge) {
-    if (state.tourActive) {
-      const totalMs = getTotalTourMs(L);
-      badge.textContent = `${formatClock(state.tourElapsedMs / 1000)} / ${formatClock(totalMs / 1000)}`;
-    } else {
-      badge.textContent = `${tUi(L, 'demoBadge')} · ${Math.round(p)}%`;
-    }
+    const durSec = win.durMs / 1000;
+    const localSec = state.tourActive
+      ? clamp((state.tourElapsedMs - win.startMs) / 1000, 0, durSec)
+      : (p / 100) * durSec;
+    badge.textContent = `${formatClock(localSec)} / ${formatClock(durSec)}`;
   }
   const fill = document.getElementById('film-pfill');
   const thumb = document.getElementById('film-pthumb');
@@ -723,9 +780,14 @@ function renderReasonBar(comp) {
       isTrap = true;
       badgeTxt = tUi(L, 'statusTrap');
     }
-  } else if (state.sub === 'bisect' && comp.isParallel) {
-    isTrap = true;
-    badgeTxt = tUi(L, 'statusParallel');
+  } else if (state.sub === 'bisect') {
+    if (comp.showChord1 === false || comp.showChord2 === false) {
+      isTrap = false;
+      badgeTxt = tUi(L, 'lblStepSingle');
+    } else if (comp.isParallel) {
+      isTrap = true;
+      badgeTxt = tUi(L, 'statusParallel');
+    }
   } else if (state.sub === 'same' && !comp.sameArc) {
     en = 'opp. ∠s, cyclic quad.';
     zh = '圓內接四邊形對角（已跨弦）';
@@ -791,6 +853,20 @@ function sliderCardHtml(id, lbl, valId, valText, min, max, step, val) {
     </label>`;
 }
 
+function setEqualPointD(deg) {
+  const norm = normDeg(deg);
+  if (state.lockEqual) {
+    const abArc = lastComputed && Number.isFinite(lastComputed.abArc)
+      ? lastComputed.abArc
+      : Math.abs(signedAngleDiffDeg(state.chordA, state.chordB));
+    state.chordC = normDeg(norm - abArc);
+    state.equalD = null;
+  } else {
+    state.equalD = norm;
+    state.spanDeg = clamp(Math.abs(signedAngleDiffDeg(state.chordC, norm)), 30, 180);
+  }
+}
+
 function getCtrlStructKey() {
   return `${state.lang}|${state.sub}|${state.offCentre ? 1 : 0}|${state.lockEqual ? 1 : 0}|${state.trapOABC ? 1 : 0}|${state.threePtMode ? 1 : 0}|${state.hideCentre ? 1 : 0}`;
 }
@@ -820,6 +896,7 @@ function syncControlStructure(comp) {
     cards =
       sliderCardHtml('rng-chorda', tUi(L, 'lblChordA'), 'val-chorda', formatAngle(state.chordA, 0), 0, 360, 1, Math.round(wrapDeg360(state.chordA))) +
       sliderCardHtml('rng-chordc', tUi(L, 'lblChordC'), 'val-chordc', formatAngle(state.chordC, 0), 0, 360, 1, Math.round(wrapDeg360(state.chordC))) +
+      sliderCardHtml('rng-equald', tUi(L, 'lblChordD'), 'val-equald', formatAngle(comp.dDeg, 0), 0, 360, 1, Math.round(wrapDeg360(comp.dDeg))) +
       (!state.lockEqual ? sliderCardHtml('rng-span', tUi(L, 'lblChordSpan'), 'val-span', formatAngle(comp.effSpan, 0), 30, 180, 1, Math.round(comp.effSpan)) : '');
     actions = `
       <label class="toggle-row">
@@ -827,6 +904,8 @@ function syncControlStructure(comp) {
         <span>${tUi(L, 'lblLockEqual')}</span>
       </label>`;
   } else if (s === 'bisect') {
+    const ch1Lbl = state.threePtMode ? tUi(L, 'btnShowPQ') : tUi(L, 'btnShowAB');
+    const ch2Lbl = state.threePtMode ? tUi(L, 'btnShowPR') : tUi(L, 'btnShowCD');
     if (state.threePtMode) {
       cards =
         sliderCardHtml('rng-chorda', tUi(L, 'lblPtP'), 'val-chorda', formatAngle(state.chordA, 0), 0, 360, 1, Math.round(wrapDeg360(state.chordA))) +
@@ -839,6 +918,16 @@ function syncControlStructure(comp) {
         sliderCardHtml('rng-chordd', tUi(L, 'lblChordD'), 'val-chordd', formatAngle(state.chordD, 0), 0, 360, 1, Math.round(wrapDeg360(state.chordD)));
     }
     actions = `
+      <button type="button" class="vis-btn vis-c1 ${state.showChord1 ? 'active' : ''}" id="btn-toggle-ch1" aria-pressed="${state.showChord1 ? 'true' : 'false'}">
+        <span class="vis-dot" aria-hidden="true"></span>
+        <span class="vis-lbl">${ch1Lbl}</span>
+        <span class="vis-ico" aria-hidden="true">${state.showChord1 ? '✓' : '○'}</span>
+      </button>
+      <button type="button" class="vis-btn vis-c2 ${state.showChord2 ? 'active' : ''}" id="btn-toggle-ch2" aria-pressed="${state.showChord2 ? 'true' : 'false'}">
+        <span class="vis-dot" aria-hidden="true"></span>
+        <span class="vis-lbl">${ch2Lbl}</span>
+        <span class="vis-ico" aria-hidden="true">${state.showChord2 ? '✓' : '○'}</span>
+      </button>
       <label class="toggle-row">
         <input type="checkbox" id="chk-threept" ${state.threePtMode ? 'checked' : ''}>
         <span>${tUi(L, 'lblThreePtMode')}</span>
@@ -928,8 +1017,29 @@ function syncControlStructure(comp) {
   bind('chk-offcentre', 'change', (e) => { stopDemoAnim(); state.activePreset = null; state.offCentre = e.target.checked; markExplored(); drawAll(); });
   bindSlider('rng-chorda', (v) => { state.chordA = v; });
   bindSlider('rng-chordb', (v) => { state.chordB = v; });
-  bindSlider('rng-chordc', (v) => { state.chordC = v; });
+  bindSlider('rng-chordc', (v) => {
+    state.chordC = v;
+    if (state.sub === 'equal') {
+      if (state.lockEqual) state.equalD = null;
+      else if (state.equalD !== null) state.spanDeg = clamp(Math.abs(signedAngleDiffDeg(v, state.equalD)), 30, 180);
+    }
+  });
+  bindSlider('rng-equald', (v) => { setEqualPointD(v); });
   bindSlider('rng-chordd', (v) => { state.chordD = v; });
+  bind('btn-toggle-ch1', 'click', () => {
+    stopDemoAnim();
+    state.activePreset = null;
+    state.showChord1 = !state.showChord1;
+    markExplored();
+    drawAll();
+  });
+  bind('btn-toggle-ch2', 'click', () => {
+    stopDemoAnim();
+    state.activePreset = null;
+    state.showChord2 = !state.showChord2;
+    markExplored();
+    drawAll();
+  });
   bind('chk-threept', 'change', (e) => {
     stopDemoAnim();
     state.activePreset = null;
@@ -953,6 +1063,8 @@ function syncControlStructure(comp) {
     stopDemoAnim();
     state.activePreset = null;
     state.threePtMode = false;
+    state.showChord1 = true;
+    state.showChord2 = true;
     state.chordA = 145;
     state.chordB = 35;
     state.chordC = 215;
@@ -961,8 +1073,19 @@ function syncControlStructure(comp) {
     drawAll();
   });
   bindSlider('rng-refx', (v) => { state.refX = v; });
-  bind('chk-lockeq', 'change', (e) => { stopDemoAnim(); state.activePreset = null; state.lockEqual = e.target.checked; markExplored(); drawAll(); });
-  bindSlider('rng-span', (v) => { state.spanDeg = v; });
+  bind('chk-lockeq', 'change', (e) => {
+    stopDemoAnim();
+    state.activePreset = null;
+    state.lockEqual = e.target.checked;
+    if (state.lockEqual) {
+      state.equalD = null;
+    } else {
+      state.equalD = lastComputed ? lastComputed.dDeg : normDeg(state.chordC + state.spanDeg);
+    }
+    markExplored();
+    drawAll();
+  });
+  bindSlider('rng-span', (v) => { state.spanDeg = v; state.equalD = null; });
   bindSlider('rng-adeg', (v) => { state.aDeg = v; });
   bindSlider('rng-diamdeg', (v) => { state.diamDeg = v; });
   bindSlider('rng-bdeg', (v) => { state.bDeg = v; });
@@ -1129,23 +1252,45 @@ function updateReadoutsAndValues(comp) {
       : `d₂ ${comp.d2 < comp.d1 ? '<' : '>'} d₁  ⇒  CD ${comp.lenCD > comp.lenAB ? '>' : '<'} AB`;
     syncSliderControl('rng-chorda', Math.round(wrapDeg360(comp.aDeg)), 'val-chorda', formatAngle(comp.aDeg, 0));
     syncSliderControl('rng-chordc', Math.round(wrapDeg360(comp.cDeg)), 'val-chordc', formatAngle(comp.cDeg, 0));
+    syncSliderControl('rng-equald', Math.round(wrapDeg360(comp.dDeg)), 'val-equald', formatAngle(comp.dDeg, 0));
     syncSliderControl('rng-span', Math.round(comp.effSpan), 'val-span', formatAngle(comp.effSpan, 0));
     const chk = document.getElementById('chk-lockeq');
     if (chk) chk.checked = Boolean(state.lockEqual);
   } else if (s === 'bisect') {
+    const show1 = comp.showChord1 !== false;
+    const show2 = comp.showChord2 !== false;
+    const bothShown = show1 && show2;
     const lenDp = comp.chordsEqual ? 2 : sepDp(comp.lenAB, comp.lenCD, 2);
     const l1Lbl = comp.threePtMode ? 'PQ' : 'AB';
     const l2Lbl = comp.threePtMode ? 'PR' : 'CD';
     mHtml =
-      metricHtml(l1Lbl, formatNum(comp.lenAB, lenDp)) +
-      metricHtml(l2Lbl, formatNum(comp.lenCD, lenDp)) +
+      metricHtml(l1Lbl, show1 ? formatNum(comp.lenAB, lenDp) : tUi(L, 'lblHidden'), show1 ? '' : 'dim') +
+      metricHtml(l2Lbl, show2 ? formatNum(comp.lenCD, lenDp) : tUi(L, 'lblHidden'), show2 ? '' : 'dim') +
       metricHtml(
         tUi(L, 'lblBisectInter'),
-        comp.isParallel ? tUi(L, 'lblParallelOverlap') : (comp.hideCentre ? '?' : 'O(0, 0)'),
-        comp.isParallel ? 'warn' : 'ok',
+        !bothShown
+          ? tUi(L, 'lblNeedSecondChord')
+          : (comp.isParallel ? tUi(L, 'lblParallelOverlap') : (comp.hideCentre ? '?' : 'O(0, 0)')),
+        !bothShown ? '' : (comp.isParallel ? 'warn' : 'ok'),
       ) +
-      metricHtml(tUi(L, 'lblBisectAngle'), formatAngle(comp.angleBetweenDeg, 1), comp.isParallel ? 'warn' : '');
-    if (comp.isParallel) {
+      metricHtml(
+        tUi(L, 'lblBisectAngle'),
+        bothShown ? formatAngle(comp.angleBetweenDeg, 1) : '—',
+        bothShown && comp.isParallel ? 'warn' : '',
+      );
+    if (!show1 && !show2) {
+      fText = L === 'en'
+        ? `Click "${tUi(L, comp.threePtMode ? 'btnShowPQ' : 'btnShowAB')}" to start step-by-step`
+        : `按「${tUi(L, comp.threePtMode ? 'btnShowPQ' : 'btnShowAB')}」開始逐步講解`;
+    } else if (show1 && !show2) {
+      fText = L === 'en'
+        ? `Step 1: O ∈ L₁  (${comp.L1.eq})`
+        : `步驟 1：圓心 O ∈ L₁（${comp.L1.eq}）`;
+    } else if (!show1 && show2) {
+      fText = L === 'en'
+        ? `Step 1: O ∈ L₂  (${comp.L2.eq})`
+        : `步驟 1：圓心 O ∈ L₂（${comp.L2.eq}）`;
+    } else if (comp.isParallel) {
       fText = L === 'en'
         ? 'AB ∥ CD  ⇒  L₁ and L₂ coincide (no unique O)'
         : 'AB ∥ CD  ⇒  兩條中垂線重疊（無唯一圓心）';
@@ -1162,6 +1307,24 @@ function updateReadoutsAndValues(comp) {
     if (chk3) chk3.checked = Boolean(state.threePtMode);
     const chkh = document.getElementById('chk-hidecentre');
     if (chkh) chkh.checked = Boolean(state.hideCentre);
+    const btn1 = document.getElementById('btn-toggle-ch1');
+    if (btn1) {
+      btn1.classList.toggle('active', show1);
+      btn1.setAttribute('aria-pressed', show1 ? 'true' : 'false');
+      const lbl1 = btn1.querySelector('.vis-lbl');
+      const ico1 = btn1.querySelector('.vis-ico');
+      if (lbl1) lbl1.textContent = comp.threePtMode ? tUi(L, 'btnShowPQ') : tUi(L, 'btnShowAB');
+      if (ico1) ico1.textContent = show1 ? '✓' : '○';
+    }
+    const btn2 = document.getElementById('btn-toggle-ch2');
+    if (btn2) {
+      btn2.classList.toggle('active', show2);
+      btn2.setAttribute('aria-pressed', show2 ? 'true' : 'false');
+      const lbl2 = btn2.querySelector('.vis-lbl');
+      const ico2 = btn2.querySelector('.vis-ico');
+      if (lbl2) lbl2.textContent = comp.threePtMode ? tUi(L, 'btnShowPR') : tUi(L, 'btnShowCD');
+      if (ico2) ico2.textContent = show2 ? '✓' : '○';
+    }
   } else if (s === 'centre') {
     const shapeKey = comp.shapeKind === 'arrow' ? 'shapeArrow'
       : comp.shapeKind === 'overlap' ? 'shapeOverlap'
@@ -1643,11 +1806,11 @@ function drawAll() {
 function goToStation(stationIdx, sub, patch = null) {
   stopLimitAnim();
   stopDemoAnim();
-  state.demoProgress = 0;
   const sIdx = clamp(Math.round(stationIdx), 0, 3);
   state.station = sIdx;
   const allowed = STATION_SUBS[sIdx];
   state.sub = allowed.includes(sub) ? sub : allowed[0];
+  state.demoProgress = getSubStartPct(state.station, state.sub, state.lang);
   state.activePreset = null;
   if (patch && typeof patch === 'object') Object.assign(state, patch);
   upgradeMastery(state.mastery, `s${sIdx}`, 'visited');
@@ -1663,9 +1826,9 @@ function applyPreset(id) {
   const prevStation = state.station;
   stopLimitAnim();
   stopDemoAnim();
-  state.demoProgress = 0;
   state.station = p.station;
   state.sub = p.sub;
+  state.demoProgress = getSubStartPct(state.station, state.sub, state.lang);
   Object.assign(state, p.patch);
   state.activePreset = p.id;
   upgradeMastery(state.mastery, `s${p.station}`, 'explored');
@@ -1788,10 +1951,10 @@ function applyTourFrame(elapsedMs, forceFull = false) {
   const totalMs = getTotalTourMs(L);
   const clampedMs = clamp(elapsedMs, 0, totalMs);
   state.tourElapsedMs = clampedMs;
-  state.demoProgress = totalMs > 0 ? clamp((clampedMs / totalMs) * 100, 0, 100) : 0;
-
   const info = getBeatAtMs(clampedMs, L);
   const { beat, index } = info;
+  const stWin = getStationWindowMs(beat.station, L);
+  state.demoProgress = stWin.durMs > 0 ? clamp(((clampedMs - stWin.startMs) / stWin.durMs) * 100, 0, 100) : 0;
   info.prevParams = sampleKeyframes(
     beat.keyframes || [
       { u: 0, params: beat.from || {}, flags: beat.flags || {} },
@@ -1971,7 +2134,7 @@ function ensureTourLoop() {
   tourRaf = requestAnimationFrame(tick);
 }
 
-function startOrToggleTour({ fromStation = null, forceStart = false } = {}) {
+function startOrToggleTour({ fromStation = null, fromSub = null, forceStart = false } = {}) {
   stopLimitAnim();
   stopTutorAnimLoop();
   if (demoRaf !== null) {
@@ -1981,7 +2144,9 @@ function startOrToggleTour({ fromStation = null, forceStart = false } = {}) {
 
   if (!state.tourActive || forceStart) {
     if (!state.tourActive) stateStack.push('tour', getSnapshot());
-    const startMs = fromStation !== null ? getStationStartMs(fromStation, state.lang) : 0;
+    const startMs = fromStation !== null && fromSub
+      ? getSubStartMs(fromStation, fromSub, state.lang)
+      : (fromStation !== null ? getStationStartMs(fromStation, state.lang) : 0);
     state.tourActive = true;
     state.tourPaused = false;
     state.tourCompleted = false;
@@ -2158,7 +2323,10 @@ function applyDemoProgress(pPct) {
 }
 
 function toggleDemoAnim() {
-  startOrToggleTour({ fromStation: state.tourActive ? null : state.station });
+  startOrToggleTour({
+    fromStation: state.tourActive ? null : state.station,
+    fromSub: state.tourActive ? null : state.sub,
+  });
 }
 
 function setOptionsOpen(open) {
@@ -2306,7 +2474,13 @@ canvas.addEventListener('pointermove', (e) => {
   } else if (state.sub === 'equal') {
     if (activeHandle === 'A') state.chordA = ang;
     else if (activeHandle === 'B') state.chordB = ang;
-    else if (activeHandle === 'C') state.chordC = ang;
+    else if (activeHandle === 'C') {
+      state.chordC = ang;
+      if (state.lockEqual) state.equalD = null;
+      else if (state.equalD !== null) state.spanDeg = clamp(Math.abs(signedAngleDiffDeg(ang, state.equalD)), 30, 180);
+    } else if (activeHandle === 'D') {
+      setEqualPointD(ang);
+    }
   } else if (state.sub === 'bisect') {
     if (activeHandle === 'A' || activeHandle === 'P') state.chordA = ang;
     else if (activeHandle === 'B' || activeHandle === 'Q') state.chordB = ang;
@@ -2975,7 +3149,7 @@ document.getElementById('btn-console-mode').onclick = cycleConsoleMode;
 document.getElementById('btn-reset').onclick = () => {
   stopLimitAnim();
   stopDemoAnim();
-  state.demoProgress = 0;
+  state.demoProgress = getSubStartPct(state.station, state.sub, state.lang);
   state.zoom = 1;
   Object.assign(state, DEFAULT_PARAMS, SUB_DEFAULTS[state.sub] || {});
   state.activePreset = null;
@@ -3015,21 +3189,23 @@ demoScrub.addEventListener('input', (e) => {
   stopLimitAnim();
   setRangePct(demoScrub);
   const pct = clamp(Number(e.target.value) || 0, 0, 100);
-  if (state.tourActive) {
-    const totalMs = getTotalTourMs(state.lang);
-    seekTourToMs((pct / 100) * totalMs, { autoPlayAudio: false });
-    return;
+  const win = getStationWindowMs(state.station, state.lang);
+  const targetMs = win.startMs + (pct / 100) * win.durMs;
+  if (!state.tourActive) {
+    stateStack.push('tour', getSnapshot());
+    state.tourActive = true;
+    state.tourPaused = true;
+    state.demoPlaying = false;
+    lastBeatIndex = -1;
   }
-  stopDemoAnim();
-  applyDemoProgress(pct);
-  syncPresetChipsActive();
-  drawLiveUpdate();
+  seekTourToMs(targetMs, { autoPlayAudio: false });
 });
 demoScrub.addEventListener('change', (e) => {
   if (state.tourActive && !scrubWasPlaying && activeSliderId === null) {
-    const totalMs = getTotalTourMs(state.lang);
+    const win = getStationWindowMs(state.station, state.lang);
     const pct = clamp(Number(e.target.value) || 0, 0, 100);
-    seekTourToMs((pct / 100) * totalMs, { autoPlayAudio: !state.tourPaused && !state.tourCompleted });
+    const targetMs = win.startMs + (pct / 100) * win.durMs;
+    seekTourToMs(targetMs, { autoPlayAudio: !state.tourPaused && !state.tourCompleted });
   }
 });
 
@@ -3203,7 +3379,7 @@ window.__sim = {
   reset: () => {
     stopLimitAnim();
     stopDemoAnim();
-    state.demoProgress = 0;
+    state.demoProgress = getSubStartPct(state.station, state.sub, state.lang);
     state.zoom = 1;
     Object.assign(state, DEFAULT_PARAMS, SUB_DEFAULTS[state.sub] || {});
     state.activePreset = null;
@@ -3212,6 +3388,7 @@ window.__sim = {
     drawAll();
     ensureTutorAnimLoop();
   },
+  getStationMarkers: () => getStationSubMarkers(state.station, state.lang),
   getState: () => ({
     ...getSnapshot(),
     theme: state.theme,
@@ -3257,11 +3434,14 @@ ensureTutorAnimLoop();
 tourAudio.loadManifest('./audio/manifest.json').then((manifestData) => {
   if (manifestData && applyAudioManifestTimings(manifestData)) {
     tourAudio.preloadStation(state.lang, state.station);
+    if (!state.tourActive) {
+      state.demoProgress = getSubStartPct(state.station, state.sub, state.lang);
+    }
     syncAudioStatusChip();
     updateDemoProgressUI();
   }
   if (query.tour) {
-    startOrToggleTour({ fromStation: state.station, forceStart: true });
+    startOrToggleTour({ fromStation: state.station, fromSub: state.sub, forceStart: true });
   }
 });
 window.__ready = true;

@@ -43,6 +43,8 @@ export function getPalette(theme = 'dark') {
       violet: '#6D28D9',
       teal: '#0F766E',
       pink: '#BE185D',
+      bisect1: '#E11D48',
+      bisect2: '#0D9488',
       pillBg: 'rgba(255, 253, 249, 0.96)',
       warnBg: 'rgba(254, 242, 242, 0.96)',
       warnBd: '#DC2626',
@@ -75,6 +77,8 @@ export function getPalette(theme = 'dark') {
     violet: '#c084fc',
     teal: '#4ce0d2',
     pink: '#f472b6',
+    bisect1: '#fda4af',
+    bisect2: '#2dd4bf',
     pillBg: 'rgba(14, 11, 8, 0.92)',
     warnBg: 'rgba(46, 15, 13, 0.94)',
     warnBd: '#ff7a6b',
@@ -1178,20 +1182,20 @@ function drawTourDirectorOverlays(ctx, sub, computed, layoutCtx, tourCue, reduce
       const end2 = { x: O.x + computed.L2.dir.x * R * 1.15, y: O.y - computed.L2.dir.y * R * 1.15 };
       const beg2 = { x: O.x - computed.L2.dir.x * R * 1.15, y: O.y + computed.L2.dir.y * R * 1.15 };
       if (p < 0.42) {
-        drawLine(ctx, beg1, end1, pal.cyan, 3.8, [], pal.isLight ? 0 : 10);
-        drawPulseRing(ctx, M1, 8, pal.cyan, phase, reducedMotion, 2.2);
+        drawLine(ctx, beg1, end1, pal.bisect1, 3.8, [7, 5], pal.isLight ? 0 : 10);
+        drawPulseRing(ctx, M1, 8, pal.bisect1, phase, reducedMotion, 2.2);
       } else if (p < 0.72) {
-        drawLine(ctx, beg2, end2, pal.amber, 3.8, [], pal.isLight ? 0 : 10);
-        drawPulseRing(ctx, M2, 8, pal.amber, phase, reducedMotion, 2.2);
+        drawLine(ctx, beg2, end2, pal.bisect2, 3.8, [7, 5], pal.isLight ? 0 : 10);
+        drawPulseRing(ctx, M2, 8, pal.bisect2, phase, reducedMotion, 2.2);
       } else {
-        drawLine(ctx, beg1, end1, pal.cyan, 3.0, [], pal.isLight ? 0 : 8);
-        drawLine(ctx, beg2, end2, pal.amber, 3.0, [], pal.isLight ? 0 : 8);
+        drawLine(ctx, beg1, end1, pal.bisect1, 3.0, [7, 5], pal.isLight ? 0 : 8);
+        drawLine(ctx, beg2, end2, pal.bisect2, 3.0, [7, 5], pal.isLight ? 0 : 8);
         drawPulseRing(ctx, O, 13, pal.gold, phase, reducedMotion, 2.6);
       }
     } else if (k === 'bisect_lock_O' && sub === 'bisect' && !computed.isParallel) {
       const flash = reducedMotion ? 0.72 : (0.5 + 0.5 * Math.sin(phase * 6.0));
       drawPulseRing(ctx, O, 12 + 4 * flash, pal.gold, phase, reducedMotion, 2.6);
-      drawPulseRing(ctx, O, 7, pal.cyan, phase + 0.3, reducedMotion, 2.0);
+      drawPulseRing(ctx, O, 7, pal.bisect1, phase + 0.3, reducedMotion, 2.0);
     } else if (k === 'centre_arc_pulse' && sub === 'centre') {
       const pulseLw = reducedMotion ? 6.5 : (5.2 + 2.2 * Math.sin(phase * 5));
       drawArcStroke(ctx, cx, cy, R, computed.subtStart, computed.subtSweep, pal.gold, pulseLw, pal.isLight ? 0 : 12);
@@ -1981,16 +1985,16 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
     drawDragHandle(ctx, A, c1, pal, activeHandle === 'A', pulse);
     drawDragHandle(ctx, B, c1, pal, activeHandle === 'B', pulse);
     drawDragHandle(ctx, C, c2, pal, activeHandle === 'C', pulse);
-    drawDot(ctx, D, 5.2, c2, pal.bg, 1.4);
-    annot.addPointObstacle(D.x, D.y, 7.5, 'D', false);
+    drawDragHandle(ctx, D, c2, pal, activeHandle === 'D', pulse);
     pushHandle('A', A, 'circle');
     pushHandle('B', B, 'circle');
     pushHandle('C', C, 'circle');
+    pushHandle('D', D, 'circle');
 
     addRadVert('A', A, 'A', pal.ink, 'A');
     addRadVert('B', B, 'B', pal.ink, 'B');
     addRadVert('C', C, 'C', pal.ink, 'C');
-    addRadVert('D', D, 'D', pal.ink, null);
+    addRadVert('D', D, 'D', pal.ink, 'D');
 
     topBanner = {
       text: computed.chordsEqual
@@ -2008,19 +2012,24 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
     const D = toScreen(computed.D);
     const M1 = toScreen(computed.M1);
     const M2 = toScreen(computed.M2);
+    const show1 = computed.showChord1 !== false;
+    const show2 = computed.showChord2 !== false;
+    const bothShown = show1 && show2;
     const c1 = pal.pink;
     const c2 = pal.mint;
-    const l1Col = pal.cyan;
-    const l2Col = computed.isParallel ? pal.coral : pal.amber;
+    const l1Col = pal.bisect1;
+    const l2Col = (bothShown && computed.isParallel) ? pal.coral : pal.bisect2;
     const lenDp = computed.chordsEqual ? 2 : sepDp(computed.lenAB, computed.lenCD, 2);
     const is3Pt = computed.threePtMode;
     const stageRect = { left: 18, top: hasTopBanner ? 50 : 22, right: w - 18, bottom: h - 22 };
+    const n1 = is3Pt ? 'PQ' : 'AB';
+    const n2 = is3Pt ? 'PR' : 'CD';
 
     // Chords (AB & CD, or PQ & PR)
-    drawLine(ctx, A, B, c1, 2.9, [], pal.isLight ? 0 : 6);
-    drawLine(ctx, C, D, c2, 2.9, [], pal.isLight ? 0 : 6);
+    if (show1) drawLine(ctx, A, B, c1, 2.9, [], pal.isLight ? 0 : 6);
+    if (show2) drawLine(ctx, C, D, c2, 2.9, [], pal.isLight ? 0 : 6);
 
-    // Extended perpendicular bisector lines L1 & L2 clipped cleanly inside stage
+    // Extended perpendicular bisector lines L1 & L2 (both dashed, paired hues) clipped cleanly inside stage
     const dir1 = { x: computed.L1.dir.x, y: -computed.L1.dir.y };
     const dir2 = { x: computed.L2.dir.x, y: -computed.L2.dir.y };
     const extLen = R * 1.38;
@@ -2028,73 +2037,75 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
     const l1EndB = clipRayToRect(O, { x: O.x - dir1.x * extLen, y: O.y - dir1.y * extLen }, stageRect, 36);
     const l2EndA = clipRayToRect(O, { x: O.x + dir2.x * extLen, y: O.y + dir2.y * extLen }, stageRect, 36);
     const l2EndB = clipRayToRect(O, { x: O.x - dir2.x * extLen, y: O.y - dir2.y * extLen }, stageRect, 36);
+    const isParBoth = bothShown && computed.isParallel;
 
-    drawLine(ctx, l1EndB, l1EndA, l1Col, computed.isParallel ? 3.1 : 2.3, [], pal.isLight ? 0 : 6);
-    drawLine(ctx, l2EndB, l2EndA, l2Col, computed.isParallel ? 3.1 : 2.3, computed.isParallel ? [8, 5] : [6, 4], pal.isLight ? 0 : 6);
+    if (show1) drawLine(ctx, l1EndB, l1EndA, l1Col, isParBoth ? 3.1 : 2.4, [7, 5], pal.isLight ? 0 : 6);
+    if (show2) drawLine(ctx, l2EndB, l2EndA, l2Col, isParBoth ? 3.1 : 2.4, isParBoth ? [9, 5] : [7, 5], pal.isLight ? 0 : 6);
 
-    // Right-angle symbols & bisection tick marks at M1, M2
+    // Right-angle symbols, bisection ticks, midpoints & pills
     const raSz = isCompact ? 8 : 10;
-    const dir1Far = { x: M1.x + dir1.x * 26, y: M1.y + dir1.y * 26 };
-    const dir2Far = { x: M2.x + dir2.x * 26, y: M2.y + dir2.y * 26 };
-    drawRightAngle(ctx, M1, dir1Far, A, raSz, l1Col, 1.9);
-    drawRightAngle(ctx, M2, dir2Far, D, raSz, l2Col, 1.9);
-    drawTicks(ctx, A, M1, 1, isCompact ? 7 : 9, c1, 1.9);
-    drawTicks(ctx, M1, B, 1, isCompact ? 7 : 9, c1, 1.9);
-    drawTicks(ctx, C, M2, 2, isCompact ? 7 : 9, c2, 1.9);
-    drawTicks(ctx, M2, D, 2, isCompact ? 7 : 9, c2, 1.9);
-
-    drawDot(ctx, M1, 3.8, l1Col);
-    drawDot(ctx, M2, 3.8, l2Col);
-    annot.addPointObstacle(M1.x, M1.y, 6, 'M1', false);
-    annot.addPointObstacle(M2.x, M2.y, 6, 'M2', false);
-
-    // Line pills L₁ and L₂ placed near their outer tips
     const lpFs = isCompact ? 9.5 : 11;
-    const l1Anchor = { x: O.x + (l1EndA.x - O.x) * 0.72, y: O.y + (l1EndA.y - O.y) * 0.72 };
-    const l2Anchor = { x: O.x + (l2EndA.x - O.x) * 0.72, y: O.y + (l2EndA.y - O.y) * 0.72 };
-    annot.addPill({
-      id: 'bisect-l1',
-      x: l1Anchor.x + (-dir1.y) * 18,
-      y: l1Anchor.y + (dir1.x) * 18,
-      text: 'L₁',
-      fg: l1Col,
-      bg: pal.pillBg,
-      bd: l1Col,
-      fs: lpFs,
-      padX: 6,
-      padY: 2.5,
-      anchorPt: l1Anchor,
-      leaderCol: hexAlpha(l1Col, '88'),
-      leaderThreshold: 22,
-      candidates: [
-        { x: l1Anchor.x - (-dir1.y) * 18, y: l1Anchor.y - (dir1.x) * 18 },
-        { x: O.x + (l1EndB.x - O.x) * 0.72 + (-dir1.y) * 18, y: O.y + (l1EndB.y - O.y) * 0.72 + dir1.x * 18 },
-        { x: O.x + (l1EndB.x - O.x) * 0.72 - (-dir1.y) * 18, y: O.y + (l1EndB.y - O.y) * 0.72 - dir1.x * 18 },
-      ],
-    });
-    annot.addPill({
-      id: 'bisect-l2',
-      x: l2Anchor.x + (-dir2.y) * 18,
-      y: l2Anchor.y + (dir2.x) * 18,
-      text: 'L₂',
-      fg: l2Col,
-      bg: pal.pillBg,
-      bd: l2Col,
-      fs: lpFs,
-      padX: 6,
-      padY: 2.5,
-      anchorPt: l2Anchor,
-      leaderCol: hexAlpha(l2Col, '88'),
-      leaderThreshold: 22,
-      candidates: [
-        { x: l2Anchor.x - (-dir2.y) * 18, y: l2Anchor.y - (dir2.x) * 18 },
-        { x: O.x + (l2EndB.x - O.x) * 0.72 + (-dir2.y) * 18, y: O.y + (l2EndB.y - O.y) * 0.72 + dir2.x * 18 },
-        { x: O.x + (l2EndB.x - O.x) * 0.72 - (-dir2.y) * 18, y: O.y + (l2EndB.y - O.y) * 0.72 - dir2.x * 18 },
-      ],
-    });
+    if (show1) {
+      const dir1Far = { x: M1.x + dir1.x * 26, y: M1.y + dir1.y * 26 };
+      drawRightAngle(ctx, M1, dir1Far, A, raSz, l1Col, 1.9);
+      drawTicks(ctx, A, M1, 1, isCompact ? 7 : 9, c1, 1.9);
+      drawTicks(ctx, M1, B, 1, isCompact ? 7 : 9, c1, 1.9);
+      drawDot(ctx, M1, 3.8, l1Col);
+      annot.addPointObstacle(M1.x, M1.y, 6, 'M1', false);
+      const l1Anchor = { x: O.x + (l1EndA.x - O.x) * 0.72, y: O.y + (l1EndA.y - O.y) * 0.72 };
+      annot.addPill({
+        id: 'bisect-l1',
+        x: l1Anchor.x + (-dir1.y) * 18,
+        y: l1Anchor.y + (dir1.x) * 18,
+        text: 'L₁',
+        fg: l1Col,
+        bg: pal.pillBg,
+        bd: l1Col,
+        fs: lpFs,
+        padX: 6,
+        padY: 2.5,
+        anchorPt: l1Anchor,
+        leaderCol: hexAlpha(l1Col, '88'),
+        leaderThreshold: 22,
+        candidates: [
+          { x: l1Anchor.x - (-dir1.y) * 18, y: l1Anchor.y - (dir1.x) * 18 },
+          { x: O.x + (l1EndB.x - O.x) * 0.72 + (-dir1.y) * 18, y: O.y + (l1EndB.y - O.y) * 0.72 + dir1.x * 18 },
+          { x: O.x + (l1EndB.x - O.x) * 0.72 - (-dir1.y) * 18, y: O.y + (l1EndB.y - O.y) * 0.72 - dir1.x * 18 },
+        ],
+      });
+    }
+    if (show2) {
+      const dir2Far = { x: M2.x + dir2.x * 26, y: M2.y + dir2.y * 26 };
+      drawRightAngle(ctx, M2, dir2Far, D, raSz, l2Col, 1.9);
+      drawTicks(ctx, C, M2, 2, isCompact ? 7 : 9, c2, 1.9);
+      drawTicks(ctx, M2, D, 2, isCompact ? 7 : 9, c2, 1.9);
+      drawDot(ctx, M2, 3.8, l2Col);
+      annot.addPointObstacle(M2.x, M2.y, 6, 'M2', false);
+      const l2Anchor = { x: O.x + (l2EndA.x - O.x) * 0.72, y: O.y + (l2EndA.y - O.y) * 0.72 };
+      annot.addPill({
+        id: 'bisect-l2',
+        x: l2Anchor.x + (-dir2.y) * 18,
+        y: l2Anchor.y + (dir2.x) * 18,
+        text: 'L₂',
+        fg: l2Col,
+        bg: pal.pillBg,
+        bd: l2Col,
+        fs: lpFs,
+        padX: 6,
+        padY: 2.5,
+        anchorPt: l2Anchor,
+        leaderCol: hexAlpha(l2Col, '88'),
+        leaderThreshold: 22,
+        candidates: [
+          { x: l2Anchor.x - (-dir2.y) * 18, y: l2Anchor.y - (dir2.x) * 18 },
+          { x: O.x + (l2EndB.x - O.x) * 0.72 + (-dir2.y) * 18, y: O.y + (l2EndB.y - O.y) * 0.72 + dir2.x * 18 },
+          { x: O.x + (l2EndB.x - O.x) * 0.72 - (-dir2.y) * 18, y: O.y + (l2EndB.y - O.y) * 0.72 - dir2.x * 18 },
+        ],
+      });
+    }
 
-    // Intersection crosshair at O (or warning overlap when parallel)
-    if (!computed.isParallel) {
+    // Intersection crosshair at O (only when both non-parallel bisectors are visible)
+    if (bothShown && !computed.isParallel) {
       ctx.save();
       ctx.strokeStyle = pal.gold;
       ctx.lineWidth = 1.9;
@@ -2145,35 +2156,90 @@ export function renderMainCanvas(canvas, ctx, state, computed, opts = {}) {
           ],
         });
       }
+    } else if (!computed.hideCentre) {
+      annot.addVertexLabel({
+        id: 'O',
+        x: O.x + 17,
+        y: O.y - 16,
+        text: 'O',
+        col: pal.gold,
+        pal,
+        fs: isCompact ? 11.5 : 13.5,
+        candidates: [
+          { x: O.x - 17, y: O.y - 16 },
+          { x: O.x + 17, y: O.y + 17 },
+          { x: O.x - 17, y: O.y + 17 },
+        ],
+      });
     }
 
     // Draggable handles & labels (3-point P, Q, R or 2-chord A, B, C, D)
     if (is3Pt) {
-      drawDragHandle(ctx, A, pal.gold, pal, activeHandle === 'P', pulse);
-      drawDragHandle(ctx, B, c1, pal, activeHandle === 'Q', pulse);
-      drawDragHandle(ctx, D, c2, pal, activeHandle === 'R', pulse);
-      pushHandle('P', A, 'circle');
-      pushHandle('Q', B, 'circle');
-      pushHandle('R', D, 'circle');
-      addRadVert('P', A, 'P', pal.ink, 'P');
-      addRadVert('Q', B, 'Q', pal.ink, 'Q');
-      addRadVert('R', D, 'R', pal.ink, 'R');
+      if (show1 || show2) {
+        drawDragHandle(ctx, A, pal.gold, pal, activeHandle === 'P', pulse);
+        pushHandle('P', A, 'circle');
+        addRadVert('P', A, 'P', pal.ink, 'P');
+      }
+      if (show1) {
+        drawDragHandle(ctx, B, c1, pal, activeHandle === 'Q', pulse);
+        pushHandle('Q', B, 'circle');
+        addRadVert('Q', B, 'Q', pal.ink, 'Q');
+      }
+      if (show2) {
+        drawDragHandle(ctx, D, c2, pal, activeHandle === 'R', pulse);
+        pushHandle('R', D, 'circle');
+        addRadVert('R', D, 'R', pal.ink, 'R');
+      }
     } else {
-      drawDragHandle(ctx, A, c1, pal, activeHandle === 'A', pulse);
-      drawDragHandle(ctx, B, c1, pal, activeHandle === 'B', pulse);
-      drawDragHandle(ctx, C, c2, pal, activeHandle === 'C', pulse);
-      drawDragHandle(ctx, D, c2, pal, activeHandle === 'D', pulse);
-      pushHandle('A', A, 'circle');
-      pushHandle('B', B, 'circle');
-      pushHandle('C', C, 'circle');
-      pushHandle('D', D, 'circle');
-      addRadVert('A', A, 'A', pal.ink, 'A');
-      addRadVert('B', B, 'B', pal.ink, 'B');
-      addRadVert('C', C, 'C', pal.ink, 'C');
-      addRadVert('D', D, 'D', pal.ink, 'D');
+      if (show1) {
+        drawDragHandle(ctx, A, c1, pal, activeHandle === 'A', pulse);
+        drawDragHandle(ctx, B, c1, pal, activeHandle === 'B', pulse);
+        pushHandle('A', A, 'circle');
+        pushHandle('B', B, 'circle');
+        addRadVert('A', A, 'A', pal.ink, 'A');
+        addRadVert('B', B, 'B', pal.ink, 'B');
+      }
+      if (show2) {
+        drawDragHandle(ctx, C, c2, pal, activeHandle === 'C', pulse);
+        drawDragHandle(ctx, D, c2, pal, activeHandle === 'D', pulse);
+        pushHandle('C', C, 'circle');
+        pushHandle('D', D, 'circle');
+        addRadVert('C', C, 'C', pal.ink, 'C');
+        addRadVert('D', D, 'D', pal.ink, 'D');
+      }
     }
 
-    if (computed.isParallel) {
+    if (!show1 && !show2) {
+      topBanner = {
+        text: lang === 'en'
+          ? `Both chords hidden — click below to reveal ${n1} and ${n2} step by step!`
+          : `兩條弦已隱藏——按下方按鈕逐步顯示 ${n1}、${n2}！`,
+        ink: pal.ink,
+        bg: pal.pillBg,
+        bd: pal.gold,
+        font: 11.3,
+      };
+    } else if (show1 && !show2) {
+      topBanner = {
+        text: lang === 'en'
+          ? `Step 1: L₁ from ${n1} alone cannot fix O — reveal ${n2} next!`
+          : `步驟 1：單靠 ${n1} 嘅中垂線 L₁，只知圓心落喺 L₁ 上——再顯示 ${n2} 鎖定交點！`,
+        ink: pal.ink,
+        bg: pal.pillBg,
+        bd: l1Col,
+        font: 11.2,
+      };
+    } else if (!show1 && show2) {
+      topBanner = {
+        text: lang === 'en'
+          ? `Step 1: L₂ from ${n2} alone cannot fix O — reveal ${n1} next!`
+          : `步驟 1：單靠 ${n2} 嘅中垂線 L₂，只知圓心落喺 L₂ 上——再顯示 ${n1} 鎖定交點！`,
+        ink: pal.ink,
+        bg: pal.pillBg,
+        bd: l2Col,
+        font: 11.2,
+      };
+    } else if (computed.isParallel) {
       topBanner = {
         text: lang === 'en'
           ? '⚠ AB ∥ CD: perp. bisectors coincide — no unique centre!'

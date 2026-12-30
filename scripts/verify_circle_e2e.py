@@ -326,16 +326,53 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
         page.evaluate("() => window.__sim.goTo(0, 'equal', { chordA: 205, chordC: 35, lockEqual: true })")
         drag_slider_check("rng-chorda", "val-chorda", 0.25, 0.75, 50.0, "equal:chorda")
         drag_slider_check("rng-chordc", "val-chordc", 0.20, 0.75, 50.0, "equal:chordc")
+        drag_slider_check("rng-equald", "val-equald", 0.20, 0.75, 50.0, "equal:equald-locked")
+        if not page.evaluate("() => window.__sim.getComputed().chordsEqual"):
+            errors.append(f"{browser_name}: equal:equald-locked broke chordsEqual invariant")
         page.click("#chk-lockeq")
         if page.evaluate("() => window.__sim.getState().lockEqual"):
             errors.append(f"{browser_name}: #chk-lockeq did not unlock")
+        c_eq_before = page.evaluate("() => window.__sim.getComputed().cDeg")
+        drag_slider_check("rng-equald", "val-equald", 0.75, 0.25, 45.0, "equal:equald-unlocked")
+        c_eq_after = page.evaluate("() => window.__sim.getComputed().cDeg")
+        if abs(c_eq_after - c_eq_before) > 1.0:
+            errors.append(f"{browser_name}: equal:equald-unlocked unexpectedly moved C ({c_eq_before} -> {c_eq_after})")
+        # Live canvas drag test on handle D in equal mode
+        hd_eq = page.evaluate("""() => {
+            const rect = document.getElementById('main-canvas').getBoundingClientRect();
+            const h = window.__sim.getMetrics().handles.find(x => x.id === 'D');
+            if (!h) return null;
+            return { sx: rect.left + h.x, sy: rect.top + h.y, ex: rect.left + rect.width * 0.35, ey: rect.top + rect.height * 0.25, d0: window.__sim.getComputed().dDeg };
+        }""")
+        if not hd_eq:
+            errors.append(f"{browser_name}: equal handle D missing from getMetrics().handles")
+        else:
+            page.mouse.move(hd_eq["sx"], hd_eq["sy"])
+            page.mouse.down()
+            page.mouse.move(hd_eq["ex"], hd_eq["ey"], steps=6)
+            page.mouse.up()
+            d_eq_after = page.evaluate("() => window.__sim.getComputed().dDeg")
+            if abs(d_eq_after - hd_eq["d0"]) < 5.0:
+                errors.append(f"{browser_name}: equal canvas drag on D did not move D ({hd_eq['d0']} -> {d_eq_after})")
         drag_slider_check("rng-span", "val-span", 0.20, 0.85, 30.0, "equal:span")
 
-        page.evaluate("() => window.__sim.goTo(0, 'bisect', { threePtMode: false, hideCentre: false, chordA: 142, chordB: 208, chordC: 290, chordD: 48 })")
+        page.evaluate("() => window.__sim.goTo(0, 'bisect', { threePtMode: false, hideCentre: false, showChord1: true, showChord2: true, chordA: 142, chordB: 208, chordC: 290, chordD: 48 })")
         drag_slider_check("rng-chordd", "val-chordd", 0.15, 0.80, 50.0, "bisect:chordd")
+        page.click("#btn-toggle-ch2")
+        st_h2 = page.evaluate("() => ({ s: window.__sim.getState(), h: window.__sim.getMetrics().handles.map(x => x.id) })")
+        if st_h2["s"]["showChord2"] or "C" in st_h2["h"] or "D" in st_h2["h"]:
+            errors.append(f"{browser_name}: #btn-toggle-ch2 did not hide CD handles {st_h2}")
+        page.click("#btn-toggle-ch1")
+        st_h12 = page.evaluate("() => ({ s: window.__sim.getState(), h: window.__sim.getMetrics().handles.map(x => x.id) })")
+        if st_h12["s"]["showChord1"] or len(st_h12["h"]) != 0:
+            errors.append(f"{browser_name}: #btn-toggle-ch1 did not hide AB handles {st_h12}")
+        page.click("#btn-toggle-ch1")
+        page.click("#btn-toggle-ch2")
         page.click("#chk-threept")
         if not page.evaluate("() => window.__sim.getState().threePtMode"):
             errors.append(f"{browser_name}: #chk-threept did not toggle ON")
+        if "PQ" not in page.evaluate("() => document.querySelector('#btn-toggle-ch1 .vis-lbl')?.textContent || ''"):
+            errors.append(f"{browser_name}: #btn-toggle-ch1 did not switch label to PQ in 3-pt mode")
         page.click("#chk-threept")
         if page.evaluate("() => window.__sim.getState().threePtMode"):
             errors.append(f"{browser_name}: #chk-threept did not toggle OFF")
@@ -345,9 +382,11 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
         page.click("#chk-hidecentre")
         if page.evaluate("() => window.__sim.getState().hideCentre"):
             errors.append(f"{browser_name}: #chk-hidecentre did not toggle OFF")
+        page.click("#btn-toggle-ch2")
         page.click("#btn-parallel-trap")
-        if not page.evaluate("() => window.__sim.getComputed().isParallel"):
-            errors.append(f"{browser_name}: #btn-parallel-trap did not trigger parallel degenerate state")
+        par_st = page.evaluate("() => ({ p: window.__sim.getComputed().isParallel, s1: window.__sim.getState().showChord1, s2: window.__sim.getState().showChord2 })")
+        if not par_st["p"] or not par_st["s1"] or not par_st["s2"]:
+            errors.append(f"{browser_name}: #btn-parallel-trap did not restore chords & trigger parallel state {par_st}")
 
         # Station 1: centre aDeg/cDeg, semi diamDeg/cDeg, same aDeg/dDeg
         page.evaluate("() => window.__sim.goTo(1, 'centre', { cDeg: 90 })")
@@ -490,6 +529,24 @@ def run_browser_suite(playwright, browser_name: str, base_url: str, shots_dir: P
         if abs(p_still - p_stopped) > 0.5:
             errors.append(f"{browser_name}: #btn-play pause failed ({p_stopped} -> {p_still})")
         drag_slider_check("demo-scrub", "demo-badge", 0.20, 0.75, 25.0, "transport:demo-scrub")
+        page.evaluate("() => window.__sim.stopTour()")
+
+        # Sub-scenario timeline markers: 3 per station, clicking iii jumps to bisect, Play starts at c0-5
+        for st_check in (0, 1, 2, 3):
+            page.evaluate(f"() => window.__sim.goTo({st_check}, ['perp','centre','opp','rad'][{st_check}])")
+            mc = page.evaluate("() => document.querySelectorAll('#scrub-markers .scrub-mark').length")
+            if mc != 3:
+                errors.append(f"{browser_name}: station {st_check} expected 3 #scrub-markers, got {mc}")
+        page.evaluate("() => window.__sim.goTo(0, 'perp')")
+        page.locator("#scrub-markers .scrub-mark").nth(2).locator(".sm-tag").click()
+        st_m3 = page.evaluate("() => window.__sim.getState()")
+        if st_m3["sub"] != "bisect" or st_m3["demoProgress"] < 65:
+            errors.append(f"{browser_name}: clicking marker iii did not jump to bisect ({st_m3})")
+        page.click("#btn-play")
+        page.wait_for_timeout(120)
+        st_play_sub = page.evaluate("() => window.__sim.getState()")
+        if not st_play_sub["tourActive"] or st_play_sub["sub"] != "bisect" or st_play_sub["demoProgress"] < 65:
+            errors.append(f"{browser_name}: #btn-play on bisect did not start at c0-5 ({st_play_sub})")
         page.evaluate("() => window.__sim.stopTour()")
 
         page.click("#btn-console-mode")

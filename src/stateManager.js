@@ -88,6 +88,7 @@ const NUMERIC_ALLOWLIST = {
   chordB: [0, 360],
   chordC: [0, 360],
   chordD: [0, 360],
+  equalD: [0, 360],
   spanDeg: [30, 180],
   diamDeg: [0, 360],
   refX: [-3.2, 3.2],
@@ -107,7 +108,7 @@ const ENUM_ALLOWLIST = {
   side: ['left', 'right'],
 };
 
-const BOOL_ALLOWLIST = ['trapOABC', 'offCentre', 'lockEqual', 'threePtMode', 'hideCentre', 'theatre', 'debug', 'tour', 'voice', 'tutor'];
+const BOOL_ALLOWLIST = ['trapOABC', 'offCentre', 'lockEqual', 'threePtMode', 'hideCentre', 'showChord1', 'showChord2', 'theatre', 'debug', 'tour', 'voice', 'tutor'];
 
 export function parseWhitelistedQuery(search = '') {
   const out = { patch: {}, station: null, sub: null, theme: null, lang: null, theatre: null, tour: null, voice: null, tutor: null, preset: null, debug: false };
